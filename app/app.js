@@ -11,7 +11,7 @@ import { recognize, siteOf, siteLabel, hostLabel, normalizeUrl, KINDS, SITE_NAME
 import { shotStamps } from "../core/shots.js";
 import { cleanOrphans, migrateKeys } from "../core/store.js";
 import { bindPeek, shotUrl, forgetShots, forgetShotKeys } from "./peek.js";
-import { runEnrich, onEnrichState, retryFailed } from "./enricher.js";
+import { runEnrich, onEnrichState, retryFailed, needsRetry } from "./enricher.js";
 import { openSend } from "./send.js";
 import { openSettings, applyTheme, applyScale, scaleOf } from "./settings.js";
 import { askName, confirmDlg, esc } from "./ui.js";
@@ -624,7 +624,10 @@ async function collectNow(tabs) {
     // убираем из списка только то, что действительно снова открылось (файл с диска может не открыться)
     const reopened = new Set((back && back.opened) || []);
     const added = new Set(res.ids);
-    await removeItems(res.items.filter((it) => added.has(it.id) && reopened.has(it.url)).map((it) => it.id).concat(res.ids.filter((id) => !res.items.some((it) => it.id === id))));
+    // остальные добавленные вкладки оставались открытыми; какую-то с тех пор закрыли — её ссылку не трогаем
+    const openNow = new Set((await chrome.tabs.query({}).catch(() => [])).map((t) => normalizeUrl(t.url || "")));
+    const stayed = st.items.filter((it) => added.has(it.id) && !res.items.some((x) => x.id === it.id) && openNow.has(normalizeUrl(it.url)));
+    await removeItems([...res.items.filter((it) => added.has(it.id) && reopened.has(it.url)), ...stayed].map((it) => it.id));
     await reloadItems();
     await reloadTabs();
     render();
@@ -713,6 +716,11 @@ async function sendTabsNow(ids, btn) {
     // подсказку с «Вернуть» от другого действия ходом отправки не затираем
     const say = (text) => ($("toast").hidden || !said || $("toast-text").textContent === said) && toast((said = text), undefined, { stay: true });
     say(busy ? `Идёт другая отправка — ${what} уйдёт сразу после неё…` : `Отправляю ${btn ? "текущую вкладку" : ids.length === 1 ? "вкладку" : nTabsAcc(ids.length)} в Telegram…`);
+    // итог ждёт, пока видно чужое «Вернуть»: иначе закрытое тем временем было бы уже не вернуть
+    const finish = async (text) => {
+      while (!$("toast").hidden && !$("toast-undo").hidden) await new Promise((r) => setTimeout(r, 300));
+      toast(text);
+    };
     const results = [];
     for (const tabId of ids) {
       if (results.length) say(`Отправляю в Telegram: ${results.length + 1} из ${ids.length}…`);
@@ -722,11 +730,11 @@ async function sendTabsNow(ids, btn) {
     if (ids.length === 1) {
       const r = results[0];
       const name = r.title ? `«${short(r.title, 60)}»` : "Вкладка";
-      return toast(r.ok ? `${name} — в Telegram${r.text ? `, ${r.text}` : ""}` : `Не отправлено: ${r.text}`);
+      return void finish(r.ok ? `${name} — в Telegram${r.text ? `, ${r.text}` : ""}` : `Не отправлено: ${r.text}`);
     }
     const ok = results.filter((r) => r.ok).length;
     const bad = results.find((r) => !r.ok);
-    toast(ok === ids.length ? `В Telegram: ${nTabsAcc(ok)}` : `В Telegram: ${ok} из ${ids.length}. ${bad.fatal ? "Остановлено" : "Не отправлено"}: ${bad.text}`);
+    void finish(ok === ids.length ? `В Telegram: ${nTabsAcc(ok)}` : `В Telegram: ${ok} из ${ids.length}. ${bad.fatal ? "Остановлено" : "Не отправлено"}: ${bad.text}`);
   } finally {
     if (btn) btn.removeAttribute("aria-busy");
     await reloadItems(); // отправленные появились в «Собранных» с отметкой «В Telegram»
@@ -1157,13 +1165,13 @@ function renderLib() {
   $("folder-tools").hidden = st.filter.type !== "folder";
 
   const line = $("enrich-line");
-  const failed = st.items.filter((it) => it.enrich === "failed" && !it.description).length;
+  const failed = st.items.filter(needsRetry).length;
   if (st.enrichLeft) {
     line.hidden = false;
     line.textContent = `Уточняю описания у сайтов: осталось ${st.enrichLeft}`;
   } else if (failed) {
     line.hidden = false;
-    const h = `${esc(nLinks(failed))} без описания — сайт не ответил. <a href="#" id="retry-enrich">Попробовать ещё раз</a>`;
+    const h = `${esc(nLinks(failed))} без полного описания — сайт не ответил. <a href="#" id="retry-enrich">Попробовать ещё раз</a>`;
     if (line.innerHTML !== h) line.innerHTML = h; // ссылку в фокусе не пересоздаём
   } else line.hidden = true;
   fixFocus();
@@ -1544,7 +1552,7 @@ function bindLib() {
   $("enrich-line").addEventListener("click", (e) => {
     if (e.target.id === "retry-enrich") {
       e.preventDefault();
-      retryFailed(st.items.filter((it) => it.enrich === "failed" && !it.description).map((it) => it.id)).catch(() => {});
+      retryFailed(st.items.filter(needsRetry).map((it) => it.id)).catch(() => {});
     }
   });
 }

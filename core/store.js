@@ -7,7 +7,7 @@
 // Все записи — через update(): прочитать → изменить → записать только изменившееся.
 // Старый формат (весь список одним ключом items) переносится при первой записи.
 
-import { normalizeUrl, recognize, kindFromOgType, kindMeta, KINDS } from "./url.js";
+import { normalizeUrl, collectable, recognize, kindFromOgType, kindMeta, KINDS } from "./url.js";
 import { clip } from "./format.js";
 
 const area = () => chrome.storage.local;
@@ -125,7 +125,7 @@ export async function migrateKeys() {
       for (const k of ["description", "image", "favicon", "siteName", "meta", "mark", "folder", "sentCategory"]) if (!old[k] && it[k]) old[k] = it[k];
       if ((it.sentAt || 0) > (old.sentAt || 0)) old.sentAt = it.sentAt;
       if (old.enrich === "pending" && it.enrich === "done" && it.description) old.enrich = "done";
-      if (old.enrich === "failed" && old.description) old.enrich = "done";
+      if (old.enrich === "failed" && old.description && (!old.provider || old.provider === "page")) old.enrich = "done";
       n++;
       return false;
     });
@@ -276,8 +276,8 @@ export function importData(data) {
     const ids = new Set(d.items.map((it) => it.id));
     let added = 0;
     for (const raw of data.items) {
-      // из файла берём только обычные адреса и пересобираем запись по полям — чужой HTML не пройдёт
-      if (!raw || typeof raw.url !== "string" || !/^https?:\/\//i.test(raw.url)) continue;
+      // из файла берём только то, что можно собрать (веб-адреса, файлы с диска), и пересобираем запись по полям — чужой HTML не пройдёт
+      if (!raw || typeof raw.url !== "string" || !collectable(raw.url)) continue;
       const key = normalizeUrl(raw.url);
       if (keys.has(key)) continue;
       const it = makeItem({ url: raw.url, title: String(raw.title || ""), favIconUrl: String(raw.favicon || "") }, {}, Number(raw.addedAt) || Date.now());

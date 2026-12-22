@@ -1,8 +1,8 @@
 // Автопроверки чистых модулей (без Chrome): node tests/run.mjs
 import assert from "node:assert/strict";
-import { recognize, normalizeUrl, siteOf, collectable, kindFromOgType, searchOf, siteLabel, providerForSite, siteTitle } from "../core/url.js";
+import { recognize, normalizeUrl, siteOf, collectable, kindFromOgType, searchOf, siteLabel, providerForSite, siteTitle, isPrivate } from "../core/url.js";
 import { itemText, listParts, payload, batches, botError, linksWord, EACH_BATCH, BODY_MAX, bodySize, descLimit, clip } from "../core/format.js";
-import { stripBB, shikiPatch, jikanPatch, anilistPatch, githubPatch, safeToFetch } from "../core/enrich.js";
+import { stripBB, shikiPatch, jikanPatch, anilistPatch, githubPatch, safeToFetch, coolDown, coolReset, hopeless } from "../core/enrich.js";
 import { anilibriaPatch, mangalibPatch, mangalibMetaPatch, webtoonPatch, rutubePatch, hhPagePatch, metaTags, jsonLd, decodeEntities, duration, htmlText } from "../core/enrich.js";
 import { sendable } from "../core/bot.js";
 import { findDuplicates } from "../core/dups.js";
@@ -533,6 +533,22 @@ t("hh.ru без schema.org: должность не обрезается", () =>
   assert.equal(hhPagePatch(page("Вакансия Менеджер в отдел продаж в Москве, работа в компании Ромашка")).title, "Менеджер в отдел продаж");
   assert.equal(hhPagePatch(page("Вакансия Python разработчик в Санкт-Петербурге, работа в компании Х")).title, "Python разработчик");
   assert.equal(hhPagePatch(page("Вакансия Python разработчик в Нижнем Новгороде, работа в компании Х")).title, "Python разработчик");
+});
+
+t("снимки: банки, почту, переписку не снимаем, обычные сайты — снимаем", () => {
+  for (const u of ["https://sovcombank.ru/", "https://online.mtsbank.ru/x", "https://psbank.ru/", "https://online.sberbank.ru/", "https://finance.ozon.ru/", "https://web.max.ru/", "https://teams.microsoft.com/", "https://web.vk.me/", "https://vk.com/im?sel=1", "https://mail.google.com/", "https://discord.com/x"]) assert.ok(isPrivate(u), u);
+  for (const u of ["https://vk.com/video1", "https://www.ozon.ru/product/1", "https://shikimori.one/animes/1", "https://www.youtube.com/watch?v=1", "https://habr.com/ru/1/"]) assert.ok(!isPrivate(u), u);
+});
+t("«слишком часто»: пауза общая для сайта, не больше трёх подряд", () => {
+  const a = { provider: "shikimori", url: "https://shikimori.one/animes/1" };
+  const other = { provider: null, url: "https://blog.ru/1" };
+  assert.ok(coolDown(a, 1000) && coolDown(a, 2000)); // вторая — та же пауза
+  assert.ok(coolDown(a, 40000) && coolDown(a, 80000));
+  assert.ok(!coolDown(a, 120000));
+  assert.ok(coolDown(other, 120000)); // другой сайт ни при чём
+  coolReset(a);
+  assert.ok(coolDown(a, 130000));
+  assert.ok(hopeless(other, 403) && hopeless(a, 404) && !hopeless(a, 403) && !hopeless(a, 500) && !hopeless(a, undefined));
 });
 
 console.log(`\n${ok} OK, ${fail} FAIL`);

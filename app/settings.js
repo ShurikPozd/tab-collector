@@ -175,10 +175,11 @@ function bind() {
       const head = new Uint8Array(await f.slice(0, 2).arrayBuffer());
       const text = head[0] === 0x1f && head[1] === 0x8b ? await new Response(f.stream().pipeThrough(new DecompressionStream("gzip"))).text() : await f.text();
       const n = await importData(JSON.parse(text));
-      hint(n ? `Добавлено из копии: ${n}.` : "Всё из копии уже есть в списке.", "ok");
+      // итог — рядом с кнопкой: «Сохранено» и ответ бота показываются в другом разделе, выше по окну
+      await backupStatus(n ? `Добавлено из копии: ${n}.` : "Всё из копии уже есть в списке.", true);
       onChange();
     } catch (err) {
-      hint(err.message && /копия/.test(err.message) ? err.message : "Не получилось прочитать файл копии.", "err");
+      await backupStatus(/^Это не копия/.test(err.message || "") ? err.message : "Не получилось прочитать файл копии.", false);
     }
   });
 }

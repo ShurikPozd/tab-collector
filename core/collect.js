@@ -7,14 +7,6 @@ import { collectable } from "./url.js";
 
 // выполняется ВНУТРИ вкладки — только то, что есть на самой странице
 function readPage() {
-  // недописанный текст в основном кадре: такую вкладку при сборе не закрываем
-  const visible = (el) => el.getClientRects().length > 0;
-  const isSearch = (f) => f.tagName === "INPUT" && (f.type === "search" || /^(q|query|search|text)$/i.test(f.name || "") || !!f.closest('[role="search"], form[action*="search"]'));
-  let draft = false;
-  for (const f of document.querySelectorAll("textarea, input:not([type]), input[type=text], input[type=email], input[type=url], input[type=number], input[type=tel]"))
-    if (f.value && f.value !== f.defaultValue && !isSearch(f) && visible(f)) draft = true;
-  const ed = document.activeElement;
-  if (ed && ed.isContentEditable && ed.textContent.trim()) draft = true;
   const pick = (...sels) => {
     for (const s of sels) {
       const el = document.querySelector(s);
@@ -31,7 +23,6 @@ function readPage() {
     ogType: pick('meta[property="og:type"]'),
     url: location.href,
     scrollY: window.scrollY,
-    draft,
   };
 }
 
@@ -109,7 +100,7 @@ export async function collectTabs(tabs, { close = true, onProgress } = {}) {
       // состояние — свежее: спящую вкладку могли разбудить и начать в ней писать, пока шёл сбор
       const cur = (await chrome.tabs.get(tab.id).catch(() => null)) || tab;
       const loaded = !cur.discarded && cur.status !== "unloaded" && /^https?:/.test(cur.url);
-      const check = g.draft ? "yes" : loaded ? await draftIn(cur) : "no";
+      const check = loaded ? await draftIn(cur) : "no";
       if (check !== "no") drafts.add(tab.id);
       if (check === "unknown") unchecked.add(tab.id);
       // вкладка могла перейти на другую страницу, пока шёл сбор: адрес и название — с одной страницы
@@ -159,21 +150,30 @@ function hasDraft() {
   // редактор комментария, поста, письма (contenteditable): текст в нём, даже если вы уже щёлкнули мимо.
   // Вложенное нередактируемое — подсказка «Напишите что-нибудь», а не ваш текст
   const written = (el) => {
-    const c = el.cloneNode(true);
-    c.querySelectorAll('[contenteditable="false"]').forEach((x) => x.remove());
-    return !!c.textContent.replace(/[\u200b\ufeff]/g, "").trim();
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      if (!/[^\s\u200b\ufeff]/.test(n.data)) continue;
+      const box = n.parentElement && n.parentElement.closest("[contenteditable]");
+      if (!box || box.getAttribute("contenteditable") !== "false") return true;
+    }
+    return false;
   };
-  // в Notion вся страница — редактор и сохраняется сама: там смотрим только поле, где вы сейчас пишете
-  const allEditor = /(^|\.)notion\.(so|site|com)$/.test(location.hostname);
+  // на странице (в этом кадре) ни разу не щёлкали и не печатали — текст в редакторе поставил сам сайт
+  const touched = !navigator.userActivation || navigator.userActivation.hasBeenActive;
+  // в Notion, Google Документах, Linear редактор — вся страница и сохраняется сама, а в примерах кода (MDN, react.dev)
+  // текст лежит с самого начала: там смотрим только поле, где вы сейчас пишете
+  const allEditor = /(^|\.)(notion\.(so|site|com)|docs\.google\.com|linear\.app)$/.test(location.hostname);
+  const code = ".cm-editor, .CodeMirror, .monaco-editor, .ace_editor";
   const scan = (root) => {
     const fields = root.querySelectorAll("textarea, input:not([type]), input[type=text], input[type=email], input[type=url], input[type=number], input[type=tel]");
     for (const f of fields) if (f.value && f.value !== f.defaultValue && !isSearch(f) && visible(f)) return true;
-    if (!allEditor) for (const el of root.querySelectorAll('[contenteditable]:not([contenteditable="false"])')) if (el.isContentEditable && visible(el) && written(el)) return true;
+    if (touched && !allEditor) for (const el of root.querySelectorAll('[contenteditable]:not([contenteditable="false"])')) if (el.isContentEditable && !el.closest(code) && visible(el) && written(el)) return true;
     for (const el of root.querySelectorAll("*")) if (el.shadowRoot && scan(el.shadowRoot)) return true;
     return false;
   };
-  const ed = document.activeElement;
-  const draft = scan(document) || !!(ed && ed.isContentEditable && written(ed));
+  let ed = document.activeElement;
+  while (ed && ed.shadowRoot && ed.shadowRoot.activeElement) ed = ed.shadowRoot.activeElement;
+  const draft = scan(document) || !!(touched && ed && ed.isContentEditable && written(ed));
   return { draft, y: window.scrollY };
 }
 

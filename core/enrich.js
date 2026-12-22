@@ -433,7 +433,7 @@ export function parseMeta(doc) {
 // ---------------------------------------------------------------- сеть
 
 const GAP = {
-  shikimori: 350, mal: 1100, anilist: 800, github: 400, wikipedia: 150, youtube: 150, page: 250, habr: 300,
+  shikimori: 700, mal: 1100, anilist: 800, github: 400, wikipedia: 150, youtube: 150, page: 250, habr: 300,
   anilibria: 400, mangalib: 600, webtoons: 500, rutube: 300, hh: 1000,
 };
 const lastHit = new Map();
@@ -445,12 +445,44 @@ async function polite(key, gap) {
   if (at > now) await new Promise((r) => setTimeout(r, at - now));
 }
 
+// Сайт ответил «слишком часто» (429) — пауза на полминуты для всех ссылок этого сайта, не больше трёх подряд.
+const PAUSE = 30000;
+const cool = new Map(); // сайт → { n: сколько пауз подряд, until }
+const politeKey = (item) => {
+  if (GAP[item.provider] && !["habr", "page"].includes(item.provider)) return item.provider;
+  try {
+    return `page:${new URL(item.url).host}`;
+  } catch (e) {
+    return "page:";
+  }
+};
+/** true — подождём и спросим ещё раз; false — сайт так и не пустил, хватит. */
+export function coolDown(item, now = Date.now()) {
+  const key = politeKey(item);
+  const c = cool.get(key) || { n: 0, until: 0 };
+  if (now < c.until) return true; // паузу уже поставила соседняя ссылка
+  if (c.n >= 3) return false;
+  cool.set(key, { n: c.n + 1, until: now + PAUSE });
+  lastHit.set(key, Math.max(lastHit.get(key) || 0, now + PAUSE));
+  return true;
+}
+/** Сайт ответил (item) или вы нажали «Попробовать ещё раз» (без item) — счёт пауз заново. */
+export function coolReset(item) {
+  if (item) cool.delete(politeKey(item));
+  else cool.clear();
+}
+
+/** Страницы нет или она закрыта для гостя — повторять незачем. */
+export function hopeless(item, status) {
+  return [401, 404, 410].includes(status) || (status === 403 && (!item.provider || item.provider === "page"));
+}
+
 async function getJSON(url, init = {}, timeout = 12000) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), timeout);
   try {
     const r = await fetch(url, { credentials: "omit", ...init, signal: ctl.signal });
-    if (r.status === 429) throw Object.assign(new Error("rate"), { retry: true });
+    if (r.status === 429) throw Object.assign(new Error("rate"), { retry: true, status: 429 });
     if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
     return await r.json();
   } finally {

@@ -2,7 +2,7 @@
 // API сайтов (Shikimori, MyAnimeList, AniList, YouTube, GitHub, Википедия) и метатеги
 // страниц. Изменения копятся и записываются пачкой раз в ~1,5 с.
 
-import { fetchDetails } from "../core/enrich.js";
+import { fetchDetails, coolDown, coolReset, hopeless } from "../core/enrich.js";
 import { load, update } from "../core/store.js";
 
 const FIELDS = ["title", "meta", "description", "image", "siteName", "kind", "icon", "kindLabel"];
@@ -10,6 +10,7 @@ let running = false;
 // запрошенные, но ещё не записанные ссылки: чтобы не спросить дважды. После записи — убираем,
 // поэтому «Попробовать ещё раз» снова их уточнит.
 const seen = new Set();
+const tries = new Map(); // id → сколько раз сайт ответил «слишком часто»
 let left = 0;
 let onState = () => {};
 
@@ -73,9 +74,19 @@ async function enrichLoop() {
           let p;
           try {
             p = { ...(await fetchDetails(it)), enrich: "done" };
+            coolReset(it);
           } catch (e) {
-            p = { enrich: "failed" }; // повторим позже; «без описания» считаются только записи без него
+            const n = (tries.get(it.id) || 0) + 1;
+            if ((e.retry || e.status === 429) && n <= 3 && coolDown(it)) {
+              // сайт просит реже — в конец очереди, после паузы спросим ещё раз
+              tries.set(it.id, n);
+              seen.delete(it.id);
+              todo.push(it);
+              continue;
+            }
+            p = { enrich: hopeless(it, e.status) ? "done" : "failed" }; // failed — «Попробовать ещё раз»
           }
+          tries.delete(it.id);
           patches.set(it.id, p);
           left = Math.max(0, left - 1);
           onState(left);
@@ -96,9 +107,15 @@ async function enrichLoop() {
   }
 }
 
+/** Не уточнилась: описания нет совсем или это известный сайт, а год, оценка и жанры не пришли. */
+export function needsRetry(it) {
+  return it.enrich === "failed" && (!it.description || (!!it.provider && it.provider !== "page"));
+}
+
 /** Повторить неудачные (например, сайт был недоступен). */
 export async function retryFailed(ids) {
   const set = ids ? new Set(ids) : null;
+  coolReset();
   await update((d) => {
     for (const it of d.items) if (it.enrich === "failed" && (!set || set.has(it.id))) it.enrich = "pending";
   });

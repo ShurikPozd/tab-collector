@@ -2,7 +2,7 @@
 // быстрые действия без страницы, восстановление прокрутки у открытых из списка ссылок.
 
 import { collectTabs, sleepTabs, untouchable, grab } from "./core/collect.js";
-import { siteOf, normalizeUrl, collectable } from "./core/url.js";
+import { isPrivate, siteOf, normalizeUrl, collectable } from "./core/url.js";
 import { putShot, shrink, pruneShots } from "./core/shots.js";
 import { migrateKeys, loadSettings, makeItem, addItems, load, patchItems } from "./core/store.js";
 import { sendLinks } from "./core/bot.js";
@@ -485,8 +485,6 @@ chrome.tabs.onRemoved.addListener((id) => chrome.storage.session.remove([SK(id),
 // и уменьшаем до 640 px. Спящие и фоновые вкладки снять нельзя — только то, что на экране.
 let shotTimer = null;
 let lastShot = 0;
-// банки, госуслуги, почта, мессенджеры и входы — не снимаем
-const PRIVATE = /(^|\.)(bank|sber|sberbank|tinkoff|tbank|alfabank|vtb|raiffeisen|gazprombank|paypal|qiwi|yoomoney|gosuslugi|nalog|accounts\.google|login|auth|passport|id\.yandex|web\.telegram|web\.whatsapp|discord|slack|messenger)\b|^(mail|e\.mail|outlook|webmail)\./i;
 
 async function shotsOn() {
   const { settings } = await chrome.storage.local.get("settings");
@@ -506,8 +504,7 @@ async function takeShot(tabId) {
     if (!tab.active || tab.incognito || tab.status !== "complete" || !collectable(tab.url) || tab.url.startsWith(EXT)) return;
     const win = await chrome.windows.get(tab.windowId);
     if (win.state === "minimized") return;
-    const host = new URL(tab.url).hostname;
-    if (PRIVATE.test(host)) return;
+    if (isPrivate(tab.url)) return;
     // страница с полем пароля (вход, оплата) — тоже не снимаем
     // поле пароля (вход, оплата) — в любом кадре страницы, в том числе во встроенных окнах оплаты
     const probes = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => !!document.querySelector('input[type="password"], #tab-collector-toast'), injectImmediately: true }).catch(() => null);

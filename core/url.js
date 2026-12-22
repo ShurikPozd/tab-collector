@@ -74,6 +74,18 @@ export function collectable(url) {
   return /^(https?|file|ftp):/i.test(url || "");
 }
 
+// банки, госуслуги, почта, мессенджеры и входы — снимки таких страниц не делаем
+const PRIVATE =
+  /(^|\.)([\w-]*bank[\w-]*|sber|tinkoff|vtb|raiffeisen|paypal|qiwi|yoomoney|finance\.ozon|gosuslugi|nalog|accounts\.google|login|auth|passport|id\.yandex|web\.telegram|web\.whatsapp|web\.max|teams\.microsoft|teams\.live|vk\.me|discord|slack|messenger)\b|^(mail|e\.mail|outlook|webmail)\./i;
+export function isPrivate(url) {
+  try {
+    const u = new URL(url);
+    return PRIVATE.test(u.hostname) || (/(^|\.)vk\.(com|ru)$/.test(u.hostname) && /^\/(im|mail)\b/.test(u.pathname)); // переписка ВК
+  } catch (e) {
+    return true;
+  }
+}
+
 /**
  * Ключ для склейки дублей — осторожно, чтобы разные страницы не слились (сбор закрывает
  * вкладки-дубли!): убираются только метки отслеживания, www/m., хвостовой «/» и простой

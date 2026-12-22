@@ -107,6 +107,11 @@ await t("загрузка копии: только веб-адреса, без �
   assert.deepEqual(d.folders.map((f) => f.id), ["f1"]);
 });
 
+await t("копия возвращает и файлы с диска", async () => {
+  assert.equal(await importData({ items: [{ url: "file:///D:/book.pdf", title: "Книга" }], folders: [] }), 1);
+  assert.equal((await load()).items.find((i) => i.url === "file:///D:/book.pdf").title, "Книга");
+});
+
 await t("копия сохраняет отметку «хочу / смотрю / готово»", async () => {
   await importData({ items: [{ url: "https://m.ru/1", title: "M", mark: "done" }, { url: "https://m.ru/2", title: "M2", mark: "<b>" }], folders: [] });
   const d = await load();
