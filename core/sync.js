@@ -91,11 +91,23 @@ function patchMeta(patch) {
   return navigator.locks.request("tc-store", async () => chrome.storage.local.set({ [META]: { ...(await get(META)), ...patch } }));
 }
 
+// Повтор назначаем до запроса: если бот отвечает дольше 30 с, Chrome может остановить фон, и до catch
+// дело не дойдёт. После удачи снимаем — но только свой: будильник могла переставить новая правка.
+async function spare() {
+  await syncSoon(RETRY);
+  const mine = (await chrome.alarms.get(SYNC_ALARM))?.scheduledTime;
+  return async () => {
+    const cur = await chrome.alarms.get(SYNC_ALARM);
+    if (cur && cur.scheduledTime === mine && mine - Date.now() > 60000) await chrome.alarms.clear(SYNC_ALARM);
+  };
+}
+
 async function exchange() {
   if ((await loadSettings()).sync === false) return { skip: "off" };
   const s = await botSettings();
   if (!s.token) return { skip: "setup" };
   const meta = (await get(META)) || {};
+  const cancelSpare = await spare();
   const keep = setInterval(() => chrome.runtime.getPlatformInfo().catch(() => {}), 20000); // ждём бота — фону не уснуть
   try {
     // прошлое состояние или сам список потерялись (сбой Chrome) — просим состояние целиком, а не «что нового»:
@@ -125,6 +137,7 @@ async function exchange() {
       got = r;
     }
     await patchMeta({ at: Date.now(), err: "" });
+    await cancelSpare();
     return { ok: true };
   } catch (e) {
     const err = String((e && e.message) || e);

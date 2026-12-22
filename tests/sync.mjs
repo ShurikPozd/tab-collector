@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 let pc = null; // чьё хранилище сейчас видит chrome.storage
 let clock = Date.UTC(2026, 11, 22);
 Date.now = () => ++clock;
-const newPc = (name) => ({ name, mem: { settings: { token: "t", baseUrl: "https://bot.test" } }, writes: 0 });
+const newPc = (name) => ({ name, mem: { settings: { token: "t", baseUrl: "https://bot.test" } }, writes: 0, alarms: {} });
+const SOON = "tc-sync-soon";
 const events = [];
 globalThis.chrome = {
   storage: {
@@ -15,7 +16,11 @@ globalThis.chrome = {
       remove: async (keys) => void [].concat(keys).forEach((k) => delete pc.mem[k]),
     },
   },
-  alarms: { get: async () => null, create: async () => {}, clear: async () => {} },
+  alarms: {
+    get: async (n) => pc.alarms[n],
+    create: async (n, o) => void (pc.alarms[n] = { name: n, scheduledTime: o.when }),
+    clear: async (n) => delete pc.alarms[n],
+  },
   runtime: { getURL: (x) => `ext://${x}`, getManifest: () => ({ version: "1" }), getPlatformInfo: async () => ({}) },
 };
 const chains = new Map();
@@ -223,6 +228,32 @@ await t("другой компьютер записал посреди обме�
   await sync(A);
   assert.deepEqual(await view(A), await view(B));
 });
+await t("бот перезапустился и вернулся к старому или пустому состоянию — ничего не пропало и не воскресло", async (A, B) => {
+  await add(A, "a", "b");
+  await sync(A);
+  await sync(B);
+  const old = { rev: bot.rev, data: bot.data };
+  await del(B, "a");
+  await add(B, "c");
+  await sync(B);
+  await sync(A);
+  for (const back of [old, { rev: "", data: "" }]) {
+    Object.assign(bot, back); // откат замечен при чтении
+    await sync(A);
+    await sync(B);
+    assert.equal(await urls(A), "c,b");
+    assert.equal(await urls(B), "c,b");
+    await add(A, back.rev ? "d" : "e");
+    bot.race = async () => void Object.assign(bot, back); // откат посреди обмена: 409, при пустом rev — без state
+    assert.deepEqual(await sync(A), { ok: true });
+    await sync(B);
+    assert.equal(await urls(B), await urls(A));
+    assert.equal((await list(B)).items.length, 3);
+    await del(A, back.rev ? "d" : "e");
+    await sync(A);
+    await sync(B);
+  }
+});
 await t("старый бот или нет связи — список не тронут, записи нет, ошибка понятная", async (A) => {
   await add(A, "a");
   const was = JSON.stringify(await list(A));
@@ -238,6 +269,42 @@ await t("старый бот или нет связи — список не тр
   bot.down = false;
   assert.deepEqual(await sync(A), { ok: true });
   assert.equal(A.mem.syncMeta.err, "");
+});
+await t("повтор назначен ещё до ответа бота (фон могут остановить), после удачи снят, после ошибки остаётся", async (A) => {
+  await add(A, "a");
+  let during = null;
+  bot.race = async () => void (during = A.alarms[SOON]?.scheduledTime - clock);
+  assert.deepEqual(await sync(A), { ok: true });
+  assert.ok(during > 9 * 60000 && during <= 10 * 60000, `${during}`);
+  assert.equal(A.alarms[SOON], undefined);
+  bot.down = true;
+  await sync(A);
+  assert.ok(A.alarms[SOON]);
+  bot.down = false;
+  delete A.alarms[SOON];
+  await add(A, "b");
+  bot.race = () => add(A, "c"); // правка посреди обмена: её будильник (через минуту) снимать нельзя
+  delete A.alarms[SOON];
+  assert.deepEqual(await sync(A), { ok: true });
+  assert.ok(A.alarms[SOON].scheduledTime - clock <= 60000);
+  await sync(A);
+  assert.equal((await list(A)).items.length, 3);
+});
+await t("правки при выключенном обмене помнят своё время: более поздняя с другого компьютера побеждает", async (A, B) => {
+  await add(A, "a");
+  await sync(A);
+  await sync(B);
+  await on(A, () => S.saveSettings({ sync: false }));
+  delete A.alarms[SOON];
+  await patch(A, "a", { mark: "want" });
+  assert.equal(A.alarms[SOON], undefined);
+  await patch(B, "a", { mark: "done" });
+  await sync(B);
+  await on(A, () => S.saveSettings({ sync: true }));
+  await sync(A);
+  await sync(B);
+  assert.equal((await find(A, "a")).mark, "done");
+  assert.equal((await find(B, "a")).mark, "done");
 });
 await t("выключено или нет секрета — к боту не ходим", async (A, B) => {
   A.mem.settings.sync = false;
