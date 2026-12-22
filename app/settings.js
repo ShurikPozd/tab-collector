@@ -48,6 +48,23 @@ async function backupStatus(text, ok) {
   } else el.textContent = b.lastError ? `Копия ещё не отправлялась: ${b.lastError}.` : "Копия в Telegram ещё не отправлялась.";
 }
 
+const whenText = (ts) => new Date(ts).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+
+async function syncStatus(busy) {
+  const on = (await loadSettings()).sync !== false;
+  const m = (await chrome.storage.local.get("syncMeta")).syncMeta || {};
+  const el = $("sync-status");
+  $("set-sync").checked = on;
+  el.className = `field-hint${on && !busy && m.err ? " err" : ""}`;
+  if (!on) el.textContent = "Выключено: список на этом компьютере живёт отдельно.";
+  else if (busy) el.textContent = "Обмениваюсь… если бот спал, он просыпается до минуты.";
+  else if (!(await botSettings()).token) el.textContent = "Заработает, когда вы впишете секрет бота.";
+  else {
+    const at = m.at ? `Последний обмен: ${whenText(m.at)}.` : "Обмена ещё не было.";
+    el.textContent = m.err ? `${at} Сейчас не получилось: ${m.err.replace(/\.$/, "")}. Повторю сам.` : at;
+  }
+}
+
 function applyOpens(v) {
   document.querySelectorAll("[data-opens]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.opens === v)));
 }
@@ -107,6 +124,7 @@ function bind() {
     if (url && !okUrl(url)) return hint("Адрес бота должен начинаться с https:// (http — только для localhost)", "err");
     await saveSettings({ baseUrl: url === (await defaultBaseUrl()) ? "" : url, token: $("set-token").value.trim() });
     hint("Сохранено.", "ok");
+    chrome.runtime.sendMessage({ type: "sync-now" }).catch(() => {}); // секрет появился — можно обменяться списком
     onChange();
   });
   $("set-ping").addEventListener("click", async () => {
@@ -125,6 +143,7 @@ function bind() {
     b.disabled = false;
     b.classList.remove("spin");
     hint(r.text, r.ok ? "ok" : "err");
+    if (r.ok) chrome.runtime.sendMessage({ type: "sync-now" }).catch(() => {});
   });
   $("backup-save").addEventListener("click", async () => {
     const data = await exportData();
@@ -155,6 +174,17 @@ function bind() {
     chrome.runtime.sendMessage({ type: "schedule" }).catch(() => {});
     await backupStatus();
   });
+  $("set-sync").addEventListener("change", async (e) => {
+    const on = e.target.checked;
+    await saveSettings({ sync: on });
+    chrome.runtime.sendMessage({ type: "schedule" }).catch(() => {});
+    await syncStatus(on);
+    if (!on) return;
+    await chrome.runtime.sendMessage({ type: "sync-now" }).catch(() => null);
+    await syncStatus();
+  });
+  // обмен прошёл, пока окно открыто, — время и ошибка обновляются сами
+  chrome.storage.onChanged.addListener((ch, area) => area === "local" && ch.syncMeta && dlg.open && void syncStatus());
   $("backup-send").addEventListener("click", async () => {
     const b = $("backup-send");
     b.disabled = true;
@@ -210,6 +240,7 @@ export async function openSettings(changed) {
   $("set-shots").checked = settings.shots !== false;
   applyAutoSleep(Number(settings.autoSleepHours) || 0);
   await backupStatus();
+  await syncStatus();
   await shotsCount();
   hint("");
   $("settings-dlg").showModal();

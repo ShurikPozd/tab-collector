@@ -8,6 +8,7 @@ import { migrateKeys, loadSettings, makeItem, addItems, load, patchItems } from 
 import { sendLinks } from "./core/bot.js";
 import { showToast, shortUrl } from "./core/page-toast.js";
 import { sendBackup, backupDue } from "./core/backup.js";
+import { syncNow, scheduleSync, isSyncAlarm } from "./core/sync.js";
 
 const APP = chrome.runtime.getURL("app/app.html");
 const EXT = chrome.runtime.getURL("");
@@ -41,7 +42,7 @@ async function devAutoReload() {
     if (!disk || !disk.version || disk.version === chrome.runtime.getManifest().version) return;
     // не посреди отправки в бота или сбора: иначе отправленное не отметится и уйдёт второй раз
     const { held } = await navigator.locks.query();
-    if (held.some((l) => ["tc-send", "tc-collect", "tc-store", "tc-backup"].includes(l.name))) return;
+    if (held.some((l) => ["tc-send", "tc-collect", "tc-store", "tc-backup", "tc-sync"].includes(l.name))) return;
     chrome.runtime.reload();
   } catch (e) {
     /* файл в процессе записи — проверим в следующий раз */
@@ -356,6 +357,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     backupDue(3600 * 1000).then((due) => due && sendBackup()).catch(() => {});
     return false;
   }
+  if (msg && msg.type === "sync-now") {
+    // общий список: gap — сборщик открыли (не чаще раза в минуту), без него — включили в настройках
+    syncNow(msg.gap).then(reply);
+    return true;
+  }
   if (msg && msg.type === "schedule") {
     schedule().then(() => reply({ ok: true }));
     return true;
@@ -539,9 +545,11 @@ async function schedule() {
   if (st.autoBackup !== false) {
     if (!(await chrome.alarms.get("tc-backup"))) chrome.alarms.create("tc-backup", { periodInMinutes: 60, delayInMinutes: 5 });
   } else await chrome.alarms.clear("tc-backup");
+  await scheduleSync(st.sync !== false);
 }
 chrome.runtime.onInstalled.addListener(() => schedule().catch(() => {}));
 chrome.runtime.onStartup.addListener(() => schedule().catch(() => {}));
+chrome.runtime.onStartup.addListener(() => void syncNow());
 schedule().catch(() => {}); // и при каждом пробуждении фона (выключили и включили расширение — будильники вернутся)
 
 // мессенджеры, созвоны, почта: в фоне ждут сообщений и звонков — их не усыпляем
@@ -585,6 +593,7 @@ async function autoSleep() {
 }
 
 chrome.alarms.onAlarm.addListener((a) => {
+  if (isSyncAlarm(a.name)) void syncNow();
   if (a.name === "tc-autosleep") autoSleep().catch(() => {});
   // будильник раз в час, а копия — раз в сутки (если компьютер спал, догоним при пробуждении)
   if (a.name === "tc-backup") backupDue().then((due) => due && sendBackup()).catch(() => {});

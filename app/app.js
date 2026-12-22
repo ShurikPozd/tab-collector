@@ -1811,6 +1811,10 @@ async function init() {
   // уборка недостёртых записей — после отрисовки, чтобы панель открывалась сразу
   setTimeout(() => cleanOrphans().catch(() => {}), 1500);
   runEnrich();
+  // забрать, что изменилось на другом компьютере: список обновится сам, когда запись придёт
+  const pull = () => chrome.runtime.sendMessage({ type: "sync-now", gap: 60000 }).catch(() => {});
+  document.addEventListener("visibilitychange", () => document.hidden || pull());
+  pull();
   setInterval(() => {
     if (!document.hidden && st.items.some((it) => it.enrich === "pending")) runEnrich();
   }, 30000);

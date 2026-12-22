@@ -26,7 +26,7 @@ async function remember(patch) {
  */
 export function sendBackup(opts = {}) {
   // одна копия за раз (будильник, «после сбора» и кнопка могут совпасть)
-  return navigator.locks.request("tc-backup", { ifAvailable: true }, (lock) => (lock ? sendBackupNow(opts) : { ok: true, text: "Копия уже отправляется." }));
+  return navigator.locks.request("tc-backup", { ifAvailable: true }, (lock) => (lock ? sendBackupNow(opts) : { ok: true, busy: true, text: "Копия уже отправляется." }));
 }
 
 async function sendBackupNow({ manual = false } = {}) {
