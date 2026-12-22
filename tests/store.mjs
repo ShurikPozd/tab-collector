@@ -128,6 +128,9 @@ await t("копия сохраняет пометку сбора (batch)", async
 await t("новые сайты: старые записи распознаются заново (ключ, тип, описание)", async () => {
   const url = "https://rutube.ru/video/0123456789abcdef0123456789abcdef/";
   const it = makeItem({ url, title: "Видео" }, {}, 1);
+  const yt = makeItem({ url: "https://www.youtube.com/watch?v=BBBBBBBBBBB&list=X", title: "(3) Второе - видео - YouTube" }, {}, 1);
+  assert.equal(yt.title, "Второе - видео");
+  assert.equal(yt.image, "https://i.ytimg.com/vi/BBBBBBBBBBB/hqdefault.jpg");
   await addItems([it]);
   await patchItems([it.id], () => ({ provider: null, ref: null, kind: "page", nkey: "rutube.ru/video/0123456789abcdef0123456789abcdef", enrich: "done" }));
   mem.settings = { ...(mem.settings || {}), keysVersion: 3 };

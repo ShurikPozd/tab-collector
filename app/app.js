@@ -3,7 +3,7 @@
 
 import { hydrateIcons, icon } from "./icons.js";
 import { isItemKey, load, removeItems, restoreItems, patchItems, addFolder, renameFolder, deleteFolder, saveSettings } from "../core/store.js";
-import { collectTabs, sleepTabs, closeTabs, removeTabs, untouchable, draftIn } from "../core/collect.js";
+import { collectTabs, sleepTabs, closeTabs, removeTabs, untouchable, pageCheck } from "../core/collect.js";
 import { findDuplicates } from "../core/dups.js";
 import { plural } from "../core/format.js";
 import { MARKS, MARK_ICON, MARK_NAV, markLabel } from "../core/marks.js";
@@ -617,10 +617,10 @@ async function collectNow(tabs) {
   ]
     .filter(Boolean)
     .join(", ");
-  const closed = res.items; // вкладки с черновиками не закрывались — их и не открываем
+  const closed = res.closed.slice().sort((a, b) => a.windowId - b.windowId || a.index - b.index); // вкладки с черновиками не закрывались — их и не открываем
   toast(`Собрано: ${nTabs(tabs.length)}${extra ? ` (${extra})` : ""}`, async () => {
-    // «Вернуть»: открыть закрытые вкладки обратно (усыплёнными, на месте прокрутки) и убрать добавленные записи
-    const back = await chrome.runtime.sendMessage({ type: "open", items: closed.map((it) => ({ url: it.url, scrollY: it.scrollY || 0 })), lazy: true, restore: true, windowId: st.myWindowId }).catch(() => null);
+    // «Вернуть»: открыть закрытые вкладки обратно (усыплёнными, в прежних окнах, на месте прокрутки) и убрать добавленные записи
+    const back = await chrome.runtime.sendMessage({ type: "open", items: closed, lazy: true, force: true, restore: true, windowId: st.myWindowId }).catch(() => null);
     // убираем из списка только то, что действительно снова открылось (файл с диска может не открыться)
     const reopened = new Set((back && back.opened) || []);
     const added = new Set(res.ids);
@@ -936,7 +936,7 @@ function bindOpen() {
           // состояние — свежее: спящую копию могли разбудить и начать в ней писать
           const cur = await chrome.tabs.get(t.id).catch(() => null);
           if (!cur) continue;
-          const d = await draftIn(cur);
+          const { draft: d, y } = await pageCheck(cur);
           if (d !== "no") {
             d === "yes" ? skipped++ : unknown++; // недописанный текст или не успели проверить — не трогаем
             continue;
@@ -953,7 +953,7 @@ function bindOpen() {
             closing.delete(t.id);
             continue;
           }
-          if ((await removeTabs([t.id])).has(t.id)) closed.push(t);
+          if ((await removeTabs([t.id])).has(t.id)) closed.push({ url: t.url, windowId: now.windowId, index: t.index, scrollY: y });
           else stuck++; // страница спрашивает «Покинуть сайт?»
         }
       };
@@ -968,7 +968,7 @@ function bindOpen() {
       // force: такая страница открыта (оставленная копия), но вернуть нужно именно закрытые копии
       // в прежние окна и на прежние места (по порядку, чтобы номера мест не сбивались)
       const back = closed.slice().sort((a, b) => a.windowId - b.windowId || a.index - b.index);
-      await chrome.runtime.sendMessage({ type: "open", items: back.map((t) => ({ url: t.url, windowId: t.windowId, index: t.index })), lazy: true, force: true, restore: true, windowId: st.myWindowId }).catch(() => {});
+      await chrome.runtime.sendMessage({ type: "open", items: back, lazy: true, force: true, restore: true, windowId: st.myWindowId }).catch(() => {});
     } : undefined);
   });
 

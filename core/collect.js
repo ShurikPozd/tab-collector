@@ -15,12 +15,35 @@ function readPage() {
     }
     return "";
   };
+  // YouTube и многие другие переходят между страницами без перезагрузки, а метатеги оставляют от первой:
+  // второе видео сохранилось бы с названием и описанием первого. Адрес с загрузки сменился — верим метатегам,
+  // только если они про эту страницу (совпал их адрес или название), иначе берём название вкладки
+  const stale = () => {
+    try {
+      const nav = performance.getEntriesByType("navigation")[0];
+      const page = (u) => (/#[!/]/.test(u) ? u : u.split("#")[0]); // «#/page» — тоже адрес страницы
+      if (!nav || page(nav.name) === page(location.href)) return false;
+      const og = pick('meta[property="og:url"]');
+      if (og) {
+        const u = new URL(og, location.href);
+        const here = new URLSearchParams(location.search);
+        if (u.pathname === location.pathname && [...u.searchParams].every(([k, v]) => here.get(k) === v)) return false;
+      }
+      const norm = (s) => s.replace(/^\(\d+\+?\)\s*/, "").replace(/\s+/g, " ").trim().toLowerCase();
+      const a = norm(pick('meta[property="og:title"]'));
+      const b = norm(document.title);
+      return !(a && b && (b.startsWith(a) || a.startsWith(b)));
+    } catch (e) {
+      return false;
+    }
+  };
+  const old = stale();
   return {
-    title: pick('meta[property="og:title"]') || document.title,
-    description: pick('meta[property="og:description"]', 'meta[name="description"]'),
-    image: pick('meta[property="og:image"]'),
+    title: (!old && pick('meta[property="og:title"]')) || document.title,
+    description: old ? "" : pick('meta[property="og:description"]', 'meta[name="description"]'),
+    image: old ? "" : pick('meta[property="og:image"]'),
     siteName: pick('meta[property="og:site_name"]'),
-    ogType: pick('meta[property="og:type"]'),
+    ogType: old ? "" : pick('meta[property="og:type"]'),
     url: location.href,
     scrollY: window.scrollY,
   };
@@ -82,7 +105,8 @@ export function untouchable(tab, extOrigin) {
  * Собрать вкладки в список и закрыть их. onProgress(done, total).
  * Вкладки с недописанным текстом (или которые не успели проверить) сохраняются в список,
  * но остаются открытыми (kept).
- * Возвращает { added, merged, ids, items (закрытые), kept, unchecked, moved, stuck (оставлены открытыми) }.
+ * Возвращает { added, merged, ids, items (закрытые), closed, kept, unchecked, moved, stuck (оставлены открытыми) }
+ * — closed для «Вернуть»: [{ url, scrollY, windowId, index }], открыть в прежних окнах на прежних местах.
  */
 export async function collectTabs(tabs, { close = true, onProgress } = {}) {
   const startedAt = Date.now(); // одно время на весь сбор — по нему «Собранные» группируются «по сборам»
@@ -116,6 +140,7 @@ export async function collectTabs(tabs, { close = true, onProgress } = {}) {
   res.items = items.filter((x) => !x.draft).map((x) => x.item); // только те, что закрываем (для «Вернуть»)
   res.kept = drafts.size - unchecked.size; // с недописанным текстом
   res.unchecked = unchecked.size; // не успели проверить
+  res.closed = [];
   // закрываем только после того, как список записан: ничего не теряется
   if (close) {
     // пока шёл сбор, вы могли перейти на одну из вкладок (и начать печатать) или она ушла на
@@ -134,7 +159,12 @@ export async function collectTabs(tabs, { close = true, onProgress } = {}) {
     res.moved = moved.size; // вы на них перешли или они сменили страницу во время сбора
     const ids = tabs.map((t) => t.id).filter((id) => !drafts.has(id));
     const gone = await removeTabs(ids);
-    res.items = items.filter((x) => gone.has(x.tabId)).map((x) => x.item);
+    const shut = items.filter((x) => gone.has(x.tabId));
+    res.items = shut.map((x) => x.item);
+    res.closed = shut.map(({ item, tabId }) => {
+      const { windowId, index } = now.get(tabId) || {};
+      return { url: item.url, scrollY: item.scrollY || 0, windowId, index };
+    });
     res.stuck = ids.length - gone.size; // страница спрашивает «Покинуть сайт?»
   }
   return res;
@@ -145,8 +175,14 @@ function hasDraft() {
   // видно ли поле (в том числе в окне поверх страницы с position: fixed)
   const visible = (el) => el.getClientRects().length > 0;
   // строку поиска страница часто заполняет сама (YouTube, Google) — это не черновик
-  // только для однострочных полей: <textarea name="text"> — это комментарий, а не поиск
-  const isSearch = (f) => f.tagName === "INPUT" && (f.type === "search" || /^(q|query|search|text)$/i.test(f.name || "") || !!f.closest('[role="search"], form[action*="search"]'));
+  // по имени — только однострочные поля: <textarea name="text"> — это комментарий, а не поиск (у Google поиск — <textarea>, но в форме поиска)
+  const isSearch = (f) =>
+    !!f.closest('[role="search"]') ||
+    (f.tagName === "INPUT" &&
+      (f.type === "search" ||
+        /^(q|query|search|text)$/i.test(f.name || "") ||
+        /(?<!re)search|поиск|найти|искать/i.test([f.name, f.id, f.placeholder, f.getAttribute("aria-label")].join(" ")) ||
+        !!f.closest('form[action*="search"]')));
   // редактор комментария, поста, письма (contenteditable): текст в нём, даже если вы уже щёлкнули мимо.
   // Вложенное нередактируемое — подсказка «Напишите что-нибудь», а не ваш текст
   const written = (el) => {
@@ -164,15 +200,26 @@ function hasDraft() {
   // текст лежит с самого начала: там смотрим только поле, где вы сейчас пишете
   const allEditor = /(^|\.)(notion\.(so|site|com)|docs\.google\.com|linear\.app)$/.test(location.hostname);
   const code = ".cm-editor, .CodeMirror, .monaco-editor, .ace_editor";
+  let ed = document.activeElement;
+  while (ed && ed.shadowRoot && ed.shadowRoot.activeElement) ed = ed.shadowRoot.activeElement;
+  // Вы меняли это поле? Обычно видно по отличию от начального значения. Но сайты на React держат «начальное» равным
+  // набранному — там спрашиваем браузер: :user-valid / :user-invalid — поле, которое правил человек. Срабатывает, когда
+  // из поля вышли (в том числе на другую вкладку); пока курсор ещё в нём — считаем, что вы в нём пишете
+  const edited = (f) => {
+    if (f.value !== f.defaultValue || (touched && f === ed && document.hasFocus())) return true;
+    try {
+      return f.matches(":user-valid, :user-invalid");
+    } catch (e) {
+      return false; // Chrome до 119
+    }
+  };
   const scan = (root) => {
     const fields = root.querySelectorAll("textarea, input:not([type]), input[type=text], input[type=email], input[type=url], input[type=number], input[type=tel]");
-    for (const f of fields) if (f.value && f.value !== f.defaultValue && !isSearch(f) && visible(f)) return true;
+    for (const f of fields) if (f.value && edited(f) && !isSearch(f) && visible(f)) return true;
     if (touched && !allEditor) for (const el of root.querySelectorAll('[contenteditable]:not([contenteditable="false"])')) if (el.isContentEditable && !el.closest(code) && visible(el) && written(el)) return true;
     for (const el of root.querySelectorAll("*")) if (el.shadowRoot && scan(el.shadowRoot)) return true;
     return false;
   };
-  let ed = document.activeElement;
-  while (ed && ed.shadowRoot && ed.shadowRoot.activeElement) ed = ed.shadowRoot.activeElement;
   const draft = scan(document) || !!(touched && ed && ed.isContentEditable && written(ed));
   return { draft, y: window.scrollY };
 }

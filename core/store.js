@@ -24,11 +24,14 @@ export function makeItem(tab, grab = {}, now = Date.now(), batch = null) {
   const desc = (grab.description || "").trim();
   const known = r.provider && r.provider !== "page";
   const search = r.kind === "search" && r.ref;
+  const yt = r.provider === "youtube";
+  let title = grab.title || tab.title || tab.url;
+  if (yt) title = title.replace(/^\(\d+\+?\)\s*/, "").replace(/ - YouTube$/, "") || title; // «(3) Видео - YouTube» — без счётчика и хвоста
   return {
     id: uid(),
     url: tab.url,
     nkey: normalizeUrl(tab.url),
-    title: clip(search ? `«${search.q}»` : grab.title || tab.title || tab.url, 300),
+    title: clip(search ? `«${search.q}»` : title, 300),
     favicon: tab.favIconUrl && /^https?:|^data:image\//.test(tab.favIconUrl) ? tab.favIconUrl : "",
     site: r.site,
     siteName: grab.siteName || "",
@@ -40,7 +43,7 @@ export function makeItem(tab, grab = {}, now = Date.now(), batch = null) {
     kindLocked: r.kind !== "page",
     meta: search ? `Поиск в ${search.engine}` : "",
     description: clip(desc, 600),
-    image: grab.image && /^https:\/\//.test(grab.image) ? grab.image : "",
+    image: grab.image && /^https:\/\//.test(grab.image) ? grab.image : yt ? `https://i.ytimg.com/vi/${r.ref.id}/hqdefault.jpg` : "",
     scrollY: Math.max(0, Math.round(grab.scrollY || 0)),
     folder: null,
     addedAt: now,
