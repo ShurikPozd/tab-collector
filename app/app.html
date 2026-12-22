@@ -35,29 +35,33 @@
     <!-- ===================== Открытые вкладки ===================== -->
     <main id="view-open" class="view" role="tabpanel" aria-labelledby="tab-open">
       <div class="bar">
-        <div class="seg" role="radiogroup" aria-label="Какие окна">
+        <label class="check-all"><input id="open-all" type="checkbox" /><span class="box"></span><span>Выбрать все</span></label>
+        <span id="open-summary" class="summary" role="status"></span>
+        <div id="scope" class="seg scope" role="radiogroup" aria-label="Какие окна" hidden>
           <button type="button" data-scope="all" aria-checked="true" role="radio">Все окна</button>
           <button type="button" data-scope="window" aria-checked="false" role="radio">Это окно</button>
         </div>
-        <div class="seg layout-seg" role="radiogroup" aria-label="Вид">
-            <button type="button" role="radio" data-for="open" data-layout="tiles" title="Плитками, как галерея"><span data-icon="grid" data-size="16"></span><span class="label">Плитки</span></button>
-            <button type="button" role="radio" data-for="open" data-layout="list" title="Списком, строка под строкой"><span data-icon="list" data-size="16"></span><span class="label">Список</span></button>
-          </div>
-        <label class="check-all"><input id="open-all" type="checkbox" /><span class="box"></span><span>Выбрать все</span></label>
-        <span id="open-summary" class="summary" role="status"></span>
-        <div class="bar-actions">
-          <button id="dups-btn" type="button" class="ghost" hidden title="Одна и та же страница открыта несколько раз — оставить по одной копии"><span data-icon="copy"></span><span class="label" id="dups-label">Закрыть дубли</span></button>
-          <button id="sleep-btn" type="button" class="ghost" disabled title="Выгрузить выбранные вкладки из памяти: они остаются в окне и загрузятся, когда вы на них перейдёте"><span data-icon="sleep"></span><span class="label">Усыпить</span></button>
-          <button id="close-btn" type="button" class="ghost" disabled title="Закрыть выбранные вкладки, не сохраняя в список (их можно вернуть)"><span data-icon="close"></span><span class="label">Закрыть</span></button>
-          <button id="collect-btn" type="button" class="primary" disabled title="Сохранить выбранные вкладки в список и закрыть их"><span data-icon="collect"></span><span class="label">Собрать и закрыть</span></button>
-        </div>
+        <button id="dups-btn" type="button" class="ghost" hidden title="Одна и та же страница открыта несколько раз — оставить по одной копии"><span data-icon="copy"></span><span class="label" id="dups-label">Закрыть дубли</span></button>
+        <span class="bar-end"><button id="open-view-btn" type="button" class="ghost view-btn" aria-haspopup="menu" aria-expanded="false" title="Вид: плитками или списком"><span data-icon="layers" data-size="16"></span><span class="label">Вид</span><span class="chev-down" data-icon="chevron" data-size="14"></span></button></span>
       </div>
-      <p class="note">Shift+щелчок — выбрать подряд, правый щелчок по вкладке — её меню. Закреплённые вкладки, служебные страницы Chrome и вкладка, с которой вы открыли сборщик, не трогаются.</p>
+      <p class="note" title="Shift+щелчок — выбрать подряд, правый щелчок по вкладке — её меню. Закреплённые вкладки, служебные страницы Chrome и вкладка, с которой вы открыли сборщик, не трогаются.">Отметьте вкладки — кнопки будут внизу.</p>
       <div id="open-list" class="groups" tabindex="-1"></div>
       <div id="open-empty" class="empty" hidden>
         <span data-icon="tabs" data-size="40"></span>
         <p class="empty-title">Здесь пусто</p>
         <p class="empty-text">Открытых вкладок, которые можно собрать, нет.</p>
+      </div>
+      <!-- действия над выбранным: внизу экрана, пока что-то выбрано -->
+      <div id="open-pick" class="pick" role="group" aria-label="Действия с выбранными вкладками" hidden>
+        <div class="pick-head">
+          <button type="button" class="icon-btn" data-unpick title="Снять выбор" aria-label="Снять выбор"><span data-icon="close" data-size="16"></span></button>
+          <span id="open-picked" class="summary" role="status"></span>
+        </div>
+        <div class="pick-acts">
+          <button id="sleep-btn" type="button" class="ghost" title="Выгрузить выбранные вкладки из памяти: они остаются в окне и загрузятся, когда вы на них перейдёте"><span data-icon="sleep"></span><span class="label">Усыпить</span></button>
+          <button id="close-btn" type="button" class="ghost" title="Закрыть выбранные вкладки, не сохраняя в список (их можно вернуть)"><span data-icon="close"></span><span class="label">Закрыть</span></button>
+          <button id="collect-btn" type="button" class="primary" title="Сохранить выбранные вкладки в список и закрыть их"><span data-icon="collect"></span><span class="label">Собрать и закрыть</span></button>
+        </div>
       </div>
     </main>
 
@@ -68,26 +72,12 @@
       </aside>
       <section class="lib-main">
         <div class="bar">
-          <div class="view-tools">
-            <div class="seg layout-seg" role="radiogroup" aria-label="Вид">
-              <button type="button" role="radio" data-for="lib" data-layout="tiles" title="Плитками, как галерея"><span data-icon="grid" data-size="16"></span><span class="label">Плитки</span></button>
-              <button type="button" role="radio" data-for="lib" data-layout="list" title="Списком, строка под строкой"><span data-icon="list" data-size="16"></span><span class="label">Список</span></button>
-            </div>
-            <button id="group-btn" type="button" class="ghost group-btn" aria-haspopup="menu" aria-expanded="false" title="Группы: по сайтам, по сборам или без групп"><span data-icon="layers" data-size="16"></span><span class="label" id="group-label">Сайты</span><span class="chev-down" data-icon="chevron" data-size="14"></span></button>
-          </div>
           <label class="check-all"><input id="lib-all" type="checkbox" /><span class="box"></span><span id="lib-all-label">Выбрать все</span></label>
           <span id="lib-summary" class="summary" role="status"></span>
-          <span id="folder-tools" class="folder-tools" hidden>
-            <button id="folder-rename" type="button" class="link-btn">Переименовать папку</button>
-            <button id="folder-delete" type="button" class="link-btn">Удалить папку</button>
+          <span class="bar-end">
+            <button id="folder-more" type="button" class="icon-btn" aria-haspopup="menu" aria-expanded="false" title="Папка: переименовать или удалить" aria-label="Папка: переименовать или удалить" hidden><span data-icon="more" data-size="18"></span></button>
+            <button id="lib-view-btn" type="button" class="ghost view-btn" aria-haspopup="menu" aria-expanded="false" title="Вид: плитками или списком, как группировать"><span data-icon="layers" data-size="16"></span><span class="label">Вид</span><span class="chev-down" data-icon="chevron" data-size="14"></span></button>
           </span>
-          <div class="bar-actions">
-            <button id="open-btn" type="button" class="ghost" disabled title="Открыть выбранные во вкладках (кроме первой — усыплёнными)"><span data-icon="external"></span><span class="label">Открыть</span></button>
-            <button id="folder-btn" type="button" class="ghost" disabled aria-haspopup="menu" title="Положить выбранные в папку"><span data-icon="folder"></span><span class="label">В папку</span></button>
-            <button id="mark-btn" type="button" class="ghost" disabled aria-haspopup="menu" aria-expanded="false" title="Отметить выбранные: хочу, смотрю (читаю), готово"><span data-icon="star"></span><span class="label">Отметить</span></button>
-            <button id="delete-btn" type="button" class="ghost" disabled title="Убрать выбранные из списка"><span data-icon="trash"></span><span class="label">Удалить</span></button>
-            <button id="send-btn" type="button" class="primary" disabled title="Отправить выбранные ссылки в Telegram-бота"><span data-icon="send"></span><span class="label">В Telegram</span></button>
-          </div>
         </div>
         <div id="enrich-line" class="enrich-line" hidden></div>
         <div id="lib-list" class="cards" tabindex="-1"></div>
@@ -96,6 +86,20 @@
           <span data-icon="inbox" data-size="40"></span>
           <p class="empty-title">Список пуст</p>
           <p class="empty-text">Соберите вкладки на вкладке «Открытые» — они появятся здесь.</p>
+        </div>
+        <div id="lib-pick" class="pick" role="group" aria-label="Действия с выбранными ссылками" hidden>
+          <div class="pick-head">
+            <button type="button" class="icon-btn" data-unpick title="Снять выбор" aria-label="Снять выбор"><span data-icon="close" data-size="16"></span></button>
+            <span id="lib-picked" class="summary" role="status"></span>
+            <button id="pick-more" type="button" class="ghost" aria-haspopup="menu" aria-expanded="false" title="Ещё: открыть, удалить"><span class="label">Ещё</span><span class="chev-down" data-icon="chevron" data-size="14"></span></button>
+          </div>
+          <div class="pick-acts">
+            <button id="open-btn" type="button" class="ghost" title="Открыть выбранные во вкладках (кроме первой — усыплёнными)"><span data-icon="external"></span><span class="label">Открыть</span></button>
+            <button id="delete-btn" type="button" class="ghost" title="Убрать выбранные из списка"><span data-icon="trash"></span><span class="label">Удалить</span></button>
+            <button id="folder-btn" type="button" class="ghost" aria-haspopup="menu" aria-expanded="false" title="Положить выбранные в папку"><span data-icon="folder"></span><span class="label">В папку</span></button>
+            <button id="mark-btn" type="button" class="ghost" aria-haspopup="menu" aria-expanded="false" title="Отметить выбранные: хочу, смотрю (читаю), готово"><span data-icon="star"></span><span class="label">Отметить</span></button>
+            <button id="send-btn" type="button" class="primary" title="Отправить выбранные ссылки в Telegram-бота"><span data-icon="send"></span><span class="label">В Telegram</span></button>
+          </div>
         </div>
       </section>
     </main>
@@ -166,14 +170,6 @@
           <p id="scale-hint" class="field-hint"></p>
         </section>
         <section class="set-group">
-          <h3>Значок расширения открывает</h3>
-          <div class="seg seg-wide" role="radiogroup" aria-label="Значок расширения открывает">
-            <button type="button" data-opens="panel" role="radio" title="Боковую панель"><span data-icon="panel" data-size="16"></span><span class="label">Панель</span></button>
-            <button type="button" data-opens="tab" role="radio" title="Вкладку во весь экран"><span data-icon="external" data-size="16"></span><span class="label">Вкладка</span></button>
-          </div>
-          <p class="field-hint">Второе можно открыть кнопкой справа вверху или правым щелчком по значку.</p>
-        </section>
-        <section class="set-group">
           <h3>Тема</h3>
           <div class="seg seg-wide" role="radiogroup" aria-label="Тема">
             <button type="button" data-theme-set="auto" role="radio" title="Как в системе" aria-label="Как в системе"><span data-icon="auto" data-size="18"></span><span class="label">Как в системе</span></button>
@@ -182,7 +178,15 @@
           </div>
         </section>
         <section class="set-group">
-          <h3>Telegram-бот</h3>
+          <h3>Значок расширения открывает</h3>
+          <div class="seg seg-wide" role="radiogroup" aria-label="Значок расширения открывает">
+            <button type="button" data-opens="panel" role="radio" title="Боковую панель"><span data-icon="panel" data-size="16"></span><span class="label">Панель</span></button>
+            <button type="button" data-opens="tab" role="radio" title="Вкладку во весь экран"><span data-icon="external" data-size="16"></span><span class="label">Вкладка</span></button>
+          </div>
+          <p class="field-hint">Второе можно открыть кнопкой справа вверху или правым щелчком по значку.</p>
+        </section>
+        <details class="set-group set-more" data-set="bot">
+          <summary><h3>Telegram-бот</h3><span id="state-bot" class="set-state"></span><span class="chev-down" data-icon="chevron" data-size="18"></span></summary>
           <label class="field">
             <span class="field-label">Адрес бота</span>
             <input id="set-url" type="url" spellcheck="false" />
@@ -200,9 +204,9 @@
             <button id="set-ping" type="button" class="ghost"><span data-icon="refresh"></span><span class="label">Проверить связь</span></button>
           </div>
           <p id="set-status" class="field-hint" role="status"></p>
-        </section>
-        <section class="set-group">
-          <h3 id="autosleep-title">Усыплять вкладки, к которым не возвращались</h3>
+        </details>
+        <details class="set-group set-more" data-set="sleep">
+          <summary><h3 id="autosleep-title">Автоусыпление вкладок</h3><span id="state-sleep" class="set-state"></span><span class="chev-down" data-icon="chevron" data-size="18"></span></summary>
           <div class="seg seg-wide" role="radiogroup" aria-labelledby="autosleep-title">
             <button type="button" data-autosleep="0" role="radio">Выкл</button>
             <button type="button" data-autosleep="1" role="radio">1 ч</button>
@@ -210,25 +214,25 @@
             <button type="button" data-autosleep="12" role="radio">12 ч</button>
             <button type="button" data-autosleep="24" role="radio">Сутки</button>
           </div>
-          <p class="field-hint">Вкладка останется на месте, но перестанет занимать память — загрузится, когда вы на неё перейдёте. Закреплённые, со звуком и с недописанным текстом не трогаются.</p>
-        </section>
-        <section class="set-group">
-          <h3>Предпросмотр</h3>
+          <p class="field-hint">Усыпляются вкладки, к которым вы не возвращались столько времени. Вкладка останется на месте, но перестанет занимать память — загрузится, когда вы на неё перейдёте. Закреплённые, со звуком и с недописанным текстом не трогаются.</p>
+        </details>
+        <details class="set-group set-more" data-set="shots">
+          <summary><h3>Снимки страниц</h3><span id="state-shots" class="set-state"></span><span class="chev-down" data-icon="chevron" data-size="18"></span></summary>
           <label class="check-all switch-row"><input id="set-shots" type="checkbox" /><span class="box"></span><span>Делать снимки страниц, на которые вы переходите</span></label>
           <p class="field-hint">Снимок видимой части страницы показывается при наведении на ссылку и в списке, если у страницы нет своей картинки. Хранится только в этом браузере. Спящие вкладки снять нельзя — снимок появится, когда вы на них перейдёте.</p>
           <div class="set-row">
             <button id="shots-clear" type="button" class="ghost"><span data-icon="trash"></span><span class="label">Удалить все снимки</span></button>
             <span id="shots-count" class="field-hint"></span>
           </div>
-        </section>
-        <section class="set-group">
-          <h3>Общий список</h3>
+        </details>
+        <details class="set-group set-more" data-set="sync">
+          <summary><h3>Общий список</h3><span id="state-sync" class="set-state"></span><span class="chev-down" data-icon="chevron" data-size="18"></span></summary>
           <label class="check-all switch-row"><input id="set-sync" type="checkbox" /><span class="box"></span><span>Один список на всех моих компьютерах</span></label>
           <p id="sync-status" class="field-hint" role="status"></p>
           <p class="field-hint">Ссылки, папки и отметки передаются через вашего Telegram-бота. На каждом компьютере нужен тот же секрет бота. Настройки и файлы с диска остаются только здесь.</p>
-        </section>
-        <section class="set-group">
-          <h3>Резервная копия списка</h3>
+        </details>
+        <details class="set-group set-more" data-set="backup">
+          <summary><h3>Резервная копия</h3><span id="state-backup" class="set-state"></span><span class="chev-down" data-icon="chevron" data-size="18"></span></summary>
           <label class="check-all switch-row"><input id="set-autobackup" type="checkbox" /><span class="box"></span><span>Раз в сутки отправлять копию в Telegram-бота</span></label>
           <p id="backup-status" class="field-hint" role="status"></p>
           <p class="field-hint">Файл со всеми собранными ссылками и папками (без настроек и секрета). Загрузка копии — в том числе файла <b>.json.gz</b> из Telegram — ничего не удаляет, только добавляет недостающее.</p>
@@ -238,7 +242,7 @@
             <button id="backup-load" type="button" class="ghost"><span data-icon="upload"></span><span class="label">Загрузить копию</span></button>
             <input id="backup-file" type="file" accept="application/json,.json,.gz,application/gzip" hidden />
           </div>
-        </section>
+        </details>
       </form>
     </dialog>
 

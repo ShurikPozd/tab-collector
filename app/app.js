@@ -45,7 +45,7 @@ const st = {
   closedGroups: new Set(), // свёрнутые группы (запоминаются)
 };
 
-const GROUP_LABEL = { site: "Сайты", batch: "Сборы", none: "Без групп" }; // коротко — на кнопке; полностью — в меню
+const GROUPS = ["site", "batch", "none"]; // по сайтам, по сборам, без групп
 try {
   st.closedGroups = new Set(JSON.parse(localStorage.getItem("tc:closed-groups") || "[]"));
 } catch (e) {
@@ -147,7 +147,6 @@ function groupHead(g, visAll) {
 function applyLayout() {
   $("open-list").classList.toggle("tiles", st.layout.open === "tiles");
   $("lib-list").classList.toggle("tiles", st.layout.lib === "tiles");
-  document.querySelectorAll("[data-layout]").forEach((b) => b.setAttribute("aria-checked", String(st.layout[b.dataset.for] === b.dataset.layout)));
 }
 
 /** Обновить, у каких ссылок есть снимок. Возвращает true, если что-то поменялось (новый, переснятый, удалённый). */
@@ -413,6 +412,7 @@ async function reloadTabs() {
   // какие ссылки сейчас открыты во вкладках (для «● открыта» и перехода вместо дубля)
   const all = st.scope === "window" ? await chrome.tabs.query({}) : st.tabs;
   st.openKeys = new Set(all.filter((t) => t.url && !t.url.startsWith(EXT)).map((t) => normalizeUrl(t.url)));
+  if (st.scope === "all") st.windows = new Set(st.tabs.map((t) => t.windowId)).size;
   // выбор держим только на тех, что ещё можно собрать (вкладка могла закрыться или стать текущей)
   const live = new Set(st.tabs.filter((t) => selectable(t)).map((t) => t.id));
   for (const id of st.openSel) if (!live.has(id)) st.openSel.delete(id);
@@ -536,9 +536,10 @@ function renderOpen() {
   all.checked = total > 0 && sel >= total;
   all.indeterminate = sel > 0 && sel < total;
   all.disabled = total === 0;
-  $("open-summary").innerHTML = sel
-    ? `Выбрано <b>${sel}</b> из ${total}`
-    : `${esc(nTabs(total))} на ${esc(nSites(groups.length))}`;
+  $("open-summary").innerHTML = `${esc(nTabs(total))}<span class="s-more"> на ${esc(nSites(groups.length))}</span>`;
+  $("open-picked").innerHTML = `Выбрано <b>${sel}</b> из ${total}`;
+  $("open-pick").hidden = !sel;
+  $("scope").hidden = st.scope === "all" && st.windows < 2; // окно одно — выбирать не из чего
   // дубли: одна и та же страница открыта несколько раз
   const dups = findDuplicates(st.tabs.filter((t) => tabState(t) === ""), normalizeUrl);
   st.dups = dups.close;
@@ -1009,6 +1010,11 @@ function renderSide() {
   h += navItem({ type: "all" }, "Все ссылки", items.length, `<span class="nav-emoji">${icon("list", 18)}</span>`, false, "nav-main");
   h += navItem({ type: "unsent" }, "Не отправлены", items.length - sent, `<span class="nav-emoji">${icon("inbox", 18)}</span>`, false, "nav-main");
   h += navItem({ type: "sent" }, "В Telegram", sent, `<span class="nav-emoji">${icon("send", 18)}</span>`, false, "nav-main");
+  // узко: эти три — одной кнопкой с меню
+  const main = { all: "Все", unsent: "Не отправлены", sent: "В Telegram" }[st.filter.type];
+  const mainN = { all: items.length, unsent: items.length - sent, sent }[st.filter.type] ?? items.length;
+  h += `<button type="button" class="nav-item nav-pick nav-all-btn${main ? " on" : ""}${st.filter.type === "all" ? " all" : ""}" aria-haspopup="menu" aria-current="${!!main}" title="Все ссылки, не отправленные, отправленные в Telegram" aria-label="${main ? `Показаны: ${main}, ${mainN}` : "Все ссылки"}" aria-expanded="false">
+    <span class="n-label">${main || "Все"}</span><span class="n-num">${mainN}</span><span class="n-count">${icon("chevron", 14)}</span></button>`;
   // отметки — появляются, когда отмечена хоть одна ссылка
   const markCount = Object.fromEntries(MARKS.map((m) => [m, items.filter((it) => it.mark === m).length]));
   if (MARKS.some((m) => markCount[m])) {
@@ -1068,10 +1074,11 @@ function renderSide() {
   if (h !== st.sideHtml) {
     st.sideHtml = h;
     keepFocus($("side-nav"), () => ($("side-nav").innerHTML = h));
+    fitRow($("side-nav"), 3);
     // меню «Папки»/«Сайты» открыто — его кнопка пересоздана: привязываем к новой
     const menu = $("folder-menu");
-    if (!menu.hidden && ["folder-pick", "sites", "mark-pick"].includes(menu.dataset.kind)) {
-      const btn = $("side-nav").querySelector({ sites: ".nav-sites-btn", "folder-pick": ".nav-folders-btn", "mark-pick": ".nav-marks-btn" }[menu.dataset.kind]);
+    if (!menu.hidden && ["main-pick", "folder-pick", "sites", "mark-pick"].includes(menu.dataset.kind)) {
+      const btn = $("side-nav").querySelector({ "main-pick": ".nav-all-btn", sites: ".nav-sites-btn", "folder-pick": ".nav-folders-btn", "mark-pick": ".nav-marks-btn" }[menu.dataset.kind]);
       if (btn) {
         menuOpener = btn;
         btn.setAttribute("aria-expanded", "true");
@@ -1142,8 +1149,6 @@ function renderLib() {
   }
   $("lib-list").querySelectorAll('input[data-ind="1"]').forEach((i) => (i.indeterminate = true));
   fillShots($("lib-list"));
-  $("group-label").textContent = GROUP_LABEL[st.groupBy];
-  $("group-btn").setAttribute("aria-label", `Группы: ${GROUP_LABEL[st.groupBy]}`);
   const more = $("more-btn");
   more.hidden = vis.length <= st.shown;
   more.textContent = `Показать ещё ${Math.min(PAGE, vis.length - st.shown)}`;
@@ -1162,9 +1167,10 @@ function renderLib() {
   all.indeterminate = visSel > 0 && visSel < vis.length;
   all.disabled = !vis.length;
   const sel = st.libSel.size;
-  $("lib-summary").innerHTML = sel ? `Выбрано <b>${sel}</b>` : `<span class="where-now">${esc(filterName())} · </span>${esc(nLinks(vis.length))}`;
-  for (const id of ["open-btn", "folder-btn", "mark-btn", "delete-btn", "send-btn"]) $(id).disabled = !sel;
-  $("folder-tools").hidden = st.filter.type !== "folder";
+  $("lib-summary").textContent = nLinks(vis.length);
+  $("lib-picked").innerHTML = `Выбрано <b>${sel}</b>`;
+  $("lib-pick").hidden = !sel;
+  $("folder-more").hidden = st.filter.type !== "folder";
 
   const line = $("enrich-line");
   const failed = st.items.filter(needsRetry).length;
@@ -1177,19 +1183,6 @@ function renderLib() {
     if (line.innerHTML !== h) line.innerHTML = h; // ссылку в фокусе не пересоздаём
   } else line.hidden = true;
   fixFocus();
-}
-
-function filterName() {
-  const f = st.filter;
-  if (f.type === "mark") return MARK_NAV[f.mark] || "Отметка";
-  if (f.type === "unsent") return "Не отправлены";
-  if (f.type === "sent") return "В Telegram";
-  if (f.type === "folder") return (st.folders.find((x) => x.id === f.id) || {}).name || "Папка";
-  if (f.type === "site") {
-    const s = (st.siteList || []).find((x) => x.site === f.site);
-    return (s ? s.label : f.site) + (f.kind ? ` · ${(KINDS[f.kind] || KINDS.page).label}` : "");
-  }
-  return "Все ссылки";
 }
 
 function selectedItems() {
@@ -1272,8 +1265,52 @@ function showFolderMenu(anchor) {
   placeMenu(anchor);
 }
 
+async function renameCurrentFolder() {
+  const folder = st.folders.find((x) => x.id === st.filter.id);
+  if (!folder) return;
+  const name = await askName("Переименовать папку", folder.name);
+  if (name) {
+    await renameFolder(folder.id, name);
+    await reloadItems();
+    renderLib();
+  }
+}
+
+async function deleteCurrentFolder() {
+  const folder = st.folders.find((x) => x.id === st.filter.id);
+  if (!folder) return;
+  if (await confirmDlg("Удалить папку?", `Папка «${folder.name}» исчезнет, ссылки из неё останутся в списке.`, "Удалить папку")) {
+    await deleteFolder(folder.id);
+    st.filter = { type: "all" };
+    st.libSel.clear(); // раздел сменился — действия только над тем, что видно
+    await reloadItems();
+    renderLib();
+  }
+}
+
+/** Меню под кнопкой: второй щелчок по ней же — закрыть. */
+function toggleMenu(anchor, kind, html) {
+  const menu = $("folder-menu");
+  if (!menu.hidden && menu.dataset.kind === kind) return closeMenu(true);
+  menu.dataset.kind = kind;
+  menu.innerHTML = html();
+  placeMenu(anchor);
+}
+
+const menuItem = (attr, ic, text, extra = "") => `<button type="button" ${attr}>${icon(ic, 18)}<span class="m-label">${text}</span>${extra}</button>`;
+const menuRadio = (attr, ic, text, on) => menuItem(`${attr} aria-checked="${on}"`, ic, text, `<span class="m-count">${on ? icon("check", 16) : ""}</span>`);
+const layoutItems = (view) =>
+  menuRadio(`data-layout-pick="tiles" data-for="${view}"`, "grid", "Плитками", st.layout[view] === "tiles") + menuRadio(`data-layout-pick="list" data-for="${view}"`, "list", "Списком", st.layout[view] === "list");
+
 function bindLib() {
   $("side-nav").addEventListener("click", async (e) => {
+    const ab = e.target.closest(".nav-all-btn");
+    if (ab) {
+      e.stopPropagation();
+      const sent = st.items.filter((it) => it.sentAt).length;
+      const opt = (type, ic, text, n) => menuItem(`data-main-pick="${type}"`, ic, text, `<span class="m-count">${n}</span>`);
+      return toggleMenu(ab, "main-pick", () => opt("all", "list", "Все ссылки", st.items.length) + opt("unsent", "inbox", "Не отправлены", st.items.length - sent) + opt("sent", "send", "В Telegram", sent));
+    }
     const mb = e.target.closest(".nav-marks-btn");
     if (mb) {
       e.stopPropagation();
@@ -1334,26 +1371,13 @@ function bindLib() {
     st.libSel.clear(); // действия — только над тем, что видно
     renderLib();
   });
-  $("folder-rename").addEventListener("click", async () => {
-    const folder = st.folders.find((x) => x.id === st.filter.id);
-    if (!folder) return;
-    const name = await askName("Переименовать папку", folder.name);
-    if (name) {
-      await renameFolder(folder.id, name);
-      await reloadItems();
-      renderLib();
-    }
+  $("folder-more").addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleMenu(e.currentTarget, "folder-do", () => menuItem('data-folder-do="rename"', "edit", "Переименовать папку") + menuItem('data-folder-do="delete" class="m-danger"', "trash", "Удалить папку"));
   });
-  $("folder-delete").addEventListener("click", async () => {
-    const folder = st.folders.find((x) => x.id === st.filter.id);
-    if (!folder) return;
-    if (await confirmDlg("Удалить папку?", `Папка «${folder.name}» исчезнет, ссылки из неё останутся в списке.`, "Удалить папку")) {
-      await deleteFolder(folder.id);
-      st.filter = { type: "all" };
-      st.libSel.clear(); // раздел сменился — действия только над тем, что видно
-      await reloadItems();
-      renderLib();
-    }
+  $("pick-more").addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleMenu(e.currentTarget, "pick-more", () => menuItem('data-pick-do="open-btn"', "external", "Открыть") + menuItem('data-pick-do="delete-btn" class="m-danger"', "trash", "Удалить"));
   });
 
   $("lib-list").addEventListener("click", async (e) => {
@@ -1422,21 +1446,15 @@ function bindLib() {
   });
   $("open-btn").addEventListener("click", () => openItems(selectedItems()));
   $("delete-btn").addEventListener("click", () => deleteItems([...st.libSel]));
-  $("group-btn").addEventListener("click", (e) => {
+  $("lib-view-btn").addEventListener("click", (e) => {
     e.stopPropagation();
-    const menu = $("folder-menu");
-    if (!menu.hidden && menu.dataset.kind === "group") return closeMenu(true);
-    menu.dataset.kind = "group";
-    const opt = (v, ic, text) =>
-      `<button type="button" data-group-pick="${v}" aria-checked="${st.groupBy === v}">${icon(ic, 18)}<span class="m-label">${text}</span><span class="m-count">${st.groupBy === v ? icon("check", 16) : ""}</span></button>`;
-    menu.innerHTML = opt("site", "globe", "По сайтам") + opt("batch", "clock", "По сборам — что собрано за раз") + opt("none", "list", "Без групп");
-    placeMenu(e.currentTarget);
+    const opt = (v, ic, text) => menuRadio(`data-group-pick="${v}"`, ic, text, st.groupBy === v);
+    toggleMenu(e.currentTarget, "lib-view", () => layoutItems("lib") + "<hr />" + opt("site", "globe", "По сайтам") + opt("batch", "clock", "По сборам — что собрано за раз") + opt("none", "minus", "Без групп"));
   });
   $("mark-btn").addEventListener("click", (e) => {
     e.stopPropagation();
     showMarkMenu(e.currentTarget, [...st.libSel]);
   });
-  $("folder-btn").setAttribute("aria-expanded", "false");
   $("folder-btn").addEventListener("click", (e) => {
     e.stopPropagation();
     const menu = $("folder-menu");
@@ -1496,6 +1514,35 @@ function bindLib() {
       st.libSel.clear();
       renderLib();
       return;
+    }
+    const mp = e.target.closest("[data-main-pick]");
+    if (mp) {
+      closeMenu(true);
+      st.filter = { type: mp.dataset.mainPick };
+      st.shown = PAGE;
+      st.libSel.clear();
+      renderLib();
+      return;
+    }
+    const lp = e.target.closest("[data-layout-pick]");
+    if (lp) {
+      closeMenu(true);
+      const view = lp.dataset.for;
+      st.layout[view] = lp.dataset.layoutPick;
+      applyLayout();
+      render();
+      await saveSettings({ [view === "open" ? "layoutOpen" : "layoutLib"]: st.layout[view] });
+      return;
+    }
+    const fd = e.target.closest("[data-folder-do]");
+    if (fd) {
+      closeMenu(true);
+      return fd.dataset.folderDo === "rename" ? renameCurrentFolder() : deleteCurrentFolder();
+    }
+    const pd = e.target.closest("[data-pick-do]");
+    if (pd) {
+      closeMenu(true);
+      return $(pd.dataset.pickDo).click(); // та же кнопка, что видна на широком экране
     }
     const gp = e.target.closest("[data-group-pick]");
     if (gp) {
@@ -1575,21 +1622,13 @@ function placeholder() {
   q.placeholder = fits(full) ? full : fits(mid) ? mid : "Поиск";
 }
 
-// «Открытые / Собранные» в шапке: убираем лишнее по шагам, пока не поместятся на самом деле
-// (ширина подписей зависит от шрифта системы, масштаба и числа в счётчике)
-function fitViews() {
-  const v = document.querySelector(".views");
-  for (let n = 0; n <= 3; n++) {
-    v.dataset.fit = n;
-    if (v.scrollWidth <= v.clientWidth) break;
+// ряд кнопок (разделы в шапке, фильтры в узкой панели): убираем лишнее по шагам, пока не поместится на самом деле
+// (ширина подписей зависит от шрифта системы, масштаба и чисел). Что убирает каждая ступень — в app.css, [data-fit]
+function fitRow(row, last) {
+  for (let n = 0; n <= last; n++) {
+    row.dataset.fit = n;
+    if (row.scrollWidth <= row.clientWidth) break;
   }
-}
-
-// сколько в полосе выше кнопок действий: на узком экране это уезжает под шапку (см. --bar-cut в app.css)
-function barCut(bar) {
-  const acts = [...bar.querySelectorAll(".bar-actions > button")].find((b) => b.offsetWidth && b.id !== "dups-btn"); // «Закрыть дубли» от выбора не зависит
-  if (!acts) return;
-  bar.style.setProperty("--bar-cut", `${Math.max(0, Math.round(acts.getBoundingClientRect().top - bar.getBoundingClientRect().top) - 10)}px`);
 }
 
 function render() {
@@ -1660,10 +1699,14 @@ async function init() {
   new ResizeObserver(() => document.documentElement.style.setProperty("--top-h", `${document.querySelector(".top").offsetHeight}px`)).observe(
     document.querySelector(".top")
   );
-  const fit = new ResizeObserver(fitViews);
-  document.querySelectorAll(".views, .views .badge").forEach((el) => fit.observe(el));
-  const cut = new ResizeObserver((list) => list.forEach((x) => barCut(x.target)));
-  document.querySelectorAll(".bar").forEach((el) => cut.observe(el));
+  const views = document.querySelector(".views");
+  const fit = new ResizeObserver(() => fitRow(views, 3));
+  [views, ...views.querySelectorAll(".badge")].forEach((el) => fit.observe(el));
+  new ResizeObserver(() => fitRow($("side-nav"), 3)).observe($("side-nav"));
+  // уведомление — над полосой действий, а не поверх неё
+  const picks = [$("open-pick"), $("lib-pick")];
+  const pickH = new ResizeObserver(() => document.documentElement.style.setProperty("--pick-h", `${Math.max(...picks.map((x) => x.offsetHeight))}px`));
+  picks.forEach((x) => pickH.observe(x));
   try {
     st.fromTab = (await chrome.storage.session.get("fromTab")).fromTab ?? null;
   } catch (e) {
@@ -1762,14 +1805,16 @@ async function init() {
   bindOpen();
   bindLib();
   st.layout = { open: st.settings.layoutOpen || "tiles", lib: st.settings.layoutLib || "tiles" };
-  st.groupBy = GROUP_LABEL[st.settings.groupBy] ? st.settings.groupBy : "site";
+  st.groupBy = GROUPS.includes(st.settings.groupBy) ? st.settings.groupBy : "site";
   applyLayout();
-  document.querySelectorAll("[data-layout]").forEach((b) =>
-    b.addEventListener("click", async () => {
-      st.layout[b.dataset.for] = b.dataset.layout;
-      applyLayout();
+  $("open-view-btn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleMenu(e.currentTarget, "open-view", () => layoutItems("open"));
+  });
+  document.querySelectorAll("[data-unpick]").forEach((b) =>
+    b.addEventListener("click", () => {
+      (st.view === "library" ? st.libSel : st.openSel).clear();
       render();
-      await saveSettings({ [b.dataset.for === "open" ? "layoutOpen" : "layoutLib"]: b.dataset.layout });
     })
   );
   // иконка сайта не загрузилась — значок «глобус» вместо пустого квадрата

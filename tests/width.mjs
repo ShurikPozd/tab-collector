@@ -81,7 +81,7 @@ const server = createServer((q, r) => {
 }).listen(PORT, "127.0.0.1");
 const HOSTS = ["shiki", "ochen-dlinnyy-poddomen.i-esche-odin.primer-sayta", "docs"];
 const now = Date.now();
-const items = Array.from({ length: 160 }, (_, i) => {
+const items = Array.from({ length: Number(arg("items", 160)) }, (_, i) => {
   const url = i % 4 === 0 ? `https://shikimori.one/animes/${5000 + i}` : i % 4 === 1 ? `https://www.youtube.com/watch?v=abcdefgh${String(i).padStart(3, "0")}` : `https://${i % 8 === 2 ? "ochen-dlinnyy-poddomen.i-esche-odin.primer-sayta.example.com" : `site${i % 23}.example.com`}/statya/${i}`;
   const it = makeItem({ url, title: i % 5 ? `Запись ${i}` : `${LONG} ${i}` }, { description: i % 3 ? "Короткое описание." : `${LONG}. ${LONG}.` }, now - i * 3600e3, now - Math.floor(i / 30) * 864e5);
   return { ...it, image: "", enrich: "done", meta: i % 4 ? "" : "2023 · TV Сериал · 28 эпизодов · ★ 9.1", folder: i % 6 ? null : `f${i % 5}`, mark: ["want", "doing", "done", null, null][i % 5], sentAt: i % 7 ? null : now, sentCategory: i % 7 ? "" : "Аниме и всё, что с ним связано" };
@@ -152,7 +152,7 @@ function audit() {
     if (e.matches("button, input") && Math.min(r.width, r.height) < 24) bad.add(`слишком мелко ${Math.round(r.width)}×${Math.round(r.height)}: ${name(e)}`);
   }
   // соседи не должны накрывать друг друга
-  for (const box of root.querySelectorAll(".top, .bar, .side-nav, .dlg-body, .menu, .g-head, .row, .card, .lg-head, .toast, .empty")) {
+  for (const box of root.querySelectorAll(".top, .bar, .pick, .side-nav, .dlg-body, .menu, .g-head, .row, .card, .lg-head, .toast, .empty")) {
     if (!seen(box)) continue;
     const xs = [...box.querySelectorAll(`${CTRL}, .summary, .label, .v-label, h2, h3, p, .field-label, .g-name, .lg-name, .r-text, .m-label, .m-count, .n-count, .c-kicker, .c-title, .c-meta, .c-foot`)].filter(seen).map((e) => [e, e.getBoundingClientRect()]);
     for (let i = 0; i < xs.length; i++)
@@ -164,6 +164,23 @@ function audit() {
         if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 2) bad.add(`накрывают друг друга: ${name(a)} и ${name(b)}`);
       }
   }
+  // кнопки не вылезают из своей полосы
+  for (const box of root.querySelectorAll(".pick, .bar, .side-nav")) {
+    if (!seen(box)) continue;
+    const q = box.getBoundingClientRect();
+    for (const e of box.querySelectorAll("button, .summary")) {
+      const p = e.getBoundingClientRect();
+      if (seen(e) && (p.right > q.right + 1 || p.left < q.left - 1)) bad.add(`вылезло из полосы: ${name(e)}`);
+    }
+  }
+  // одинокая кнопка на своей строке полосы (слева пусто) — раскладка не сошлась
+  const ob = root.querySelector("#view-open .bar");
+  if (ob && seen(ob)) {
+    const kids = [...ob.children].filter(seen).map((e) => e.getBoundingClientRect());
+    for (const p of kids) if (!kids.some((o) => o !== p && o.top < p.bottom && o.bottom > p.top) && p.left > ob.getBoundingClientRect().left + 40) bad.add("одинокая кнопка справа в полосе «Открытых»");
+  }
+  // короткая подпись фильтра не режется («Все», а не «В…»)
+  for (const e of root.querySelectorAll(".nav-pick .n-label")) if (seen(e) && e.textContent.length < 9 && e.scrollWidth > e.clientWidth + 1) bad.add(`подпись фильтра обрезана: ${name(e)}`);
   // значок сайта на карточке не заходит под её кнопки
   for (const i of root.querySelectorAll(".card .thumb img.favimg")) {
     const p = i.getBoundingClientRect();
@@ -177,11 +194,16 @@ function audit() {
     if (r.left < 0 || r.top < 0 || r.right > W + 0.5 || r.bottom > H + 0.5) bad.add(`не помещается в окно: ${name(e)} ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`);
     if (e.scrollWidth > e.clientWidth + 1) bad.add(`прокрутка вбок внутри: ${name(e)}`);
   }
-  // при прокрутке прилипшие шапка и полоса действий оставляют место списку
+  const [tst, pck] = [document.querySelector(".toast"), [...document.querySelectorAll(".pick")].find(seen)];
+  if (seen(tst) && pck && tst.getBoundingClientRect().bottom > pck.getBoundingClientRect().top) bad.add("уведомление закрывает полосу действий");
+  // под рукой при прокрутке: фильтры и кнопки для выбранного на экране, а списку остаётся место
   if (scrollY > 700 && !dlg) {
-    const stuck = Math.max(...[...document.querySelectorAll(".top, .bar")].filter(seen).map((e) => e.getBoundingClientRect().bottom), 0);
-    const acts = [...document.querySelectorAll(".bar-actions")].find(seen);
-    if (acts && acts.querySelector(".primary:not(:disabled)") && acts.getBoundingClientRect().bottom < 1) bad.add("при прокрутке пропали кнопки для выбранного");
+    const pick = [...document.querySelectorAll(".pick")].find(seen);
+    const inView = (e) => e.getBoundingClientRect().top > -1 && e.getBoundingClientRect().bottom < H + 1;
+    if ([...document.querySelectorAll(".chk .box")].some((b) => seen(b) && b.previousElementSibling.checked) && !(pick && inView(pick))) bad.add("при прокрутке пропали кнопки для выбранного");
+    const side = document.querySelector(".side");
+    if (seen(side) && !(pick && cs(side).position === "static") && !inView(side.querySelector(".nav-item[aria-current=true]") || side)) bad.add("при прокрутке пропали фильтры");
+    const stuck = Math.max(...[...document.querySelectorAll(".top, .bar, .side-nav:has(.nav-pick:not([hidden]))")].filter((e) => seen(e) && (W < 1000 || !e.matches(".side-nav"))).map((e) => e.getBoundingClientRect().bottom), 0) + (pick ? pick.offsetHeight + 10 : 0);
     if (stuck > H * 0.45) bad.add(`прилипшие шапка и кнопки занимают ${Math.round((stuck / H) * 100)}% высоты`);
   }
   return [...bad];
@@ -190,7 +212,7 @@ function audit() {
 const HELP = `
   window.$ = (s) => document.querySelector(s);
   window.nap = (ms = 35) => new Promise((r) => setTimeout(r, ms));
-  window.view = async (v, layout) => { $('#tab-' + v).click(); await nap(); $('[data-for="' + (v === "open" ? "open" : "lib") + '"][data-layout="' + layout + '"]').click(); await nap(); scrollTo(0, 0); };
+  window.view = async (v, layout) => { $('#tab-' + v).click(); await nap(); $(v === "open" ? "#open-view-btn" : "#lib-view-btn").click(); $('[data-layout-pick="' + layout + '"]').click(); await nap(); scrollTo(0, 0); };
   window.pick = async (on) => { const a = $('#view-library:not([hidden])') ? $('#lib-all') : $('#open-all'); if (a.checked || a.indeterminate) { a.click(); await nap(20); if (a.checked) a.click(); } if (on) a.click(); await nap(); };
   window.ctx = (e) => { const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.right - 30, clientY: r.top + 12 })); };
   window.shut = async () => { document.querySelectorAll("dialog[open]").forEach((d) => d.close()); document.body.click(); $("#toast").hidden = true; await nap(20); };
@@ -201,27 +223,37 @@ const STATES = [
   ["open-tiles-menu", `ctx($(".g-head"))`],
   ["open-tiles-group", `const g = $(".group:not(.open) .chev"); if (g) g.click(); await nap(); await pick(true)`],
   ["open-list", `await view("open", "list")`],
+  ["open-two-windows", `$("#scope").hidden = false`],
   ["open-list-menu", `await pick(false); const r = [...document.querySelectorAll(".row:not(.off)")].pop(); r.scrollIntoView({ block: "center" }); await nap(150); ctx(r)`],
   ["open-toast", `const m = await import("./app.js"); m.toast("Закрыто: 12 вкладок (оставлены открытыми: с недописанным текстом — 3, закреплённые — 2)", () => {}, { stay: true })`],
   ["open-none", `const q = $("#q"); q.value = "йцукен"; q.dispatchEvent(new Event("input", { bubbles: true })); await nap(300)`],
   ["lib-tiles", `const q = $("#q"); q.value = ""; q.dispatchEvent(new Event("input", { bubbles: true })); await nap(300); $("#tab-library").click(); await nap(); $(".side-nav .nav-main").click(); await view("library", "tiles"); await pick(false)`],
   ["lib-tiles-sel", `await pick(true)`],
   ["lib-scrolled", `scrollTo(0, 1500); await nap()`],
-  ["lib-menu-group", `$("#group-btn").click()`],
+  ["lib-menu-view", `$("#lib-view-btn").click()`],
   ["lib-menu-mark", `$("#mark-btn").click()`],
   ["lib-menu-folder", `$("#folder-btn").click()`],
   ["lib-menu-card", `const b = document.querySelectorAll('.card [data-act="mark"]')[1]; b.scrollIntoView({ block: "center" }); await nap(); b.click()`],
+  ["lib-menu-more", `const b = $("#pick-more"); if (b.offsetWidth) b.click()`],
+  ["lib-menu-main", `const b = $(".nav-all-btn"); if (b.offsetWidth) b.click()`],
   ["lib-menu-marks", `const b = $(".nav-marks-btn"); if (b.offsetWidth) b.click()`],
   ["lib-menu-folders", `const b = $(".nav-folders-btn"); if (b.offsetWidth) b.click()`],
   ["lib-menu-sites", `const b = $(".nav-sites-btn"); if (b.offsetWidth) b.click()`],
+  // действия, а не только вид: что лежит за «Ещё» и на полосе — работает
+  ["do-delete-undo", `scrollTo(0, 0); await pick(false); const n = () => Number($("#lib-count").textContent); const was = n(); $(".card .chk input").click(); await nap(60); const b = $("#pick-more"); if (b.offsetWidth) { b.click(); $('[data-pick-do="delete-btn"]').click(); } else $("#delete-btn").click(); for (let i = 0; i < 40 && n() !== was - 1; i++) await nap(25); if (n() !== was - 1) throw Error("не удалилось"); if (!$("#lib-pick").hidden) throw Error("полоса осталась без выбранного"); $("#toast-undo").click(); for (let i = 0; i < 40 && n() !== was; i++) await nap(25); if (n() !== was) throw Error("«Вернуть» не вернуло")`],
+  ["do-toast-over-pick", `await pick(true); const m = await import("./app.js"); m.toast("Убрано из списка: 1 ссылку", () => {}, { stay: true }); await nap(80)`],
+  ["do-unpick", `$("#lib-pick [data-unpick]").click(); await nap(); if (!$("#lib-pick").hidden || $(".card .chk input:checked")) throw Error("выбор не снялся")`],
+  ["do-unsent", `const b = $(".nav-all-btn"); if (b.offsetWidth) { b.click(); $('[data-main-pick="unsent"]').click(); } else document.querySelectorAll(".side-nav .nav-main")[1].click(); await nap(60); if ($(".card .c-sent") || !$(".card")) throw Error("фильтр «Не отправлены» не сработал")`],
+  ["do-all", `$(".side-nav .nav-main").click(); await nap()`],
   ["lib-list", `scrollTo(0, 0); await view("library", "list")`],
   ["lib-folder", `const b = $(".nav-folders-btn"); if (b.offsetWidth) { b.click(); await nap(); $('[data-folder-pick="f0"]').click(); } else $(".nav-folder").click(); await nap(); await pick(true)`],
-  ["dlg-name", `$("#folder-rename").click()`],
+  ["lib-menu-folder-do", `$("#folder-more").click()`],
+  ["dlg-name", `$("#folder-more").click(); $('[data-folder-do="rename"]').click()`],
   ["dlg-confirm", `import("./ui.js").then((u) => u.confirmDlg("Удалить папку «Посмотреть зимой, когда будет время и настроение для этого»?", "Ссылки из неё останутся в списке. Папка исчезнет и на других компьютерах.", "Удалить папку"))`],
   ["dlg-send", `$("#send-btn").click()`],
   ["dlg-send-list", `$("#send-btn").click(); await nap(); $('[name="mode"][value="list"]').click()`],
   ["settings", `$("#settings-btn").click()`],
-  ["settings-err", `const { syncMeta: m = {} } = await chrome.storage.local.get("syncMeta"); await chrome.storage.local.set({ syncMeta: { ...m, at: 1766400000000, err: "бот пока не умеет хранить общий список" } }); const { settings: s } = await chrome.storage.local.get("settings"); await chrome.storage.local.set({ settings: { ...s, token: "" } }); $("#settings-btn").click(); await nap(150); $("#sync-status").textContent = "Последний обмен: 22 сентября в 17:24. Сейчас не получилось: бот пока не умеет хранить общий список. Повторю сам."; $("#backup-save").scrollIntoView({ block: "end" })`],
+  ["settings-err", `const { syncMeta: m = {} } = await chrome.storage.local.get("syncMeta"); await chrome.storage.local.set({ syncMeta: { ...m, at: 1766400000000, err: "бот пока не умеет хранить общий список" } }); const { settings: s } = await chrome.storage.local.get("settings"); await chrome.storage.local.set({ settings: { ...s, token: "" } }); $("#settings-btn").click(); await nap(200); document.querySelectorAll(".set-more").forEach((d) => (d.open = true)); await nap(150); $("#sync-status").textContent = "Последний обмен: 22 сентября в 17:24. Сейчас не получилось: бот пока не умеет хранить общий список. Повторю сам."; $("#backup-save").scrollIntoView({ block: "end" })`],
 ];
 
 let failed = 0;
@@ -253,7 +285,7 @@ try {
   const seed = { folders, order: items.map((x) => x.id), settings: { autoBackup: false, keysVersion: 99, sync: false }, ...Object.fromEntries(items.map((x) => [`it:${x.id}`, x])) };
   // под замком хранилища: иначе установка расширения, начатая раньше, могла записать поверх пустой список
   await ev(W, `navigator.locks.request("tc-store", () => chrome.storage.local.set(${JSON.stringify(seed)})).then(() => 1)`);
-  const urls = Array.from({ length: 14 }, (_, i) => `http://${HOSTS[i % 3]}.test/${i === 13 ? 1 : i}`);
+  const urls = Array.from({ length: Number(arg("tabs", 14)) }, (_, i) => `http://${HOSTS[i % 3]}.test/${i === 13 ? 1 : i}`);
   await ev(W, `Promise.all(${JSON.stringify(urls)}.map((url, i) => chrome.tabs.create({ url, active: false, pinned: i === 12 }))).then(() => 1)`);
   await sleep(1200);
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });

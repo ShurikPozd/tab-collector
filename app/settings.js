@@ -31,7 +31,15 @@ export function scaleOf(settings) {
   return Number(settings[SCALE_KEY]) || 1;
 }
 
+/** Состояние рядом с названием раздела: видно, не раскрывая. */
+function state(id, text, err) {
+  const el = $(`state-${id}`);
+  el.textContent = text;
+  el.classList.toggle("err", !!err);
+}
+
 function applyAutoSleep(h) {
+  state("sleep", { 0: "выключено", 1: "через 1 ч", 3: "через 3 ч", 12: "через 12 ч", 24: "через сутки" }[h] || `через ${h} ч`);
   document.querySelectorAll("[data-autosleep]").forEach((b) => b.setAttribute("aria-checked", String(Number(b.dataset.autosleep) === h)));
 }
 
@@ -39,6 +47,7 @@ async function backupStatus(text, ok) {
   const s = await loadSettings();
   $("set-autobackup").checked = s.autoBackup !== false;
   const b = s.backup || {};
+  state("backup", b.lastError ? "не получилось" : s.autoBackup !== false ? "раз в сутки" : "выключена", !!b.lastError);
   const el = $("backup-status");
   el.className = `field-hint${ok === false ? " err" : ok ? " ok" : ""}`;
   if (text) return (el.textContent = text);
@@ -55,10 +64,13 @@ async function syncStatus(busy) {
   const m = (await chrome.storage.local.get("syncMeta")).syncMeta || {};
   const el = $("sync-status");
   $("set-sync").checked = on;
+  const token = !!(await botSettings()).token;
+  state("bot", token ? "секрет вписан" : "впишите секрет", !token);
+  state("sync", !on ? "выключен" : !token ? "нужен секрет бота" : m.err ? "не получилось" : "включён", on && token && !busy && !!m.err);
   el.className = `field-hint${on && !busy && m.err ? " err" : ""}`;
   if (!on) el.textContent = "Выключено: список на этом компьютере живёт отдельно.";
   else if (busy) el.textContent = "Обмениваюсь… если бот спал, он просыпается до минуты.";
-  else if (!(await botSettings()).token) el.textContent = "Заработает, когда вы впишете секрет бота.";
+  else if (!token) el.textContent = "Заработает, когда вы впишете секрет бота.";
   else {
     const at = m.at ? `Последний обмен: ${whenText(m.at)}.` : "Обмена ещё не было.";
     el.textContent = m.err ? `${at} Сейчас не получилось: ${m.err.replace(/\.$/, "")}. Повторю сам.` : at;
@@ -124,6 +136,7 @@ function bind() {
     if (url && !okUrl(url)) return hint("Адрес бота должен начинаться с https:// (http — только для localhost)", "err");
     await saveSettings({ baseUrl: url === (await defaultBaseUrl()) ? "" : url, token: $("set-token").value.trim() });
     hint("Сохранено.", "ok");
+    await syncStatus();
     chrome.runtime.sendMessage({ type: "sync-now" }).catch(() => {}); // секрет появился — можно обменяться списком
     onChange();
   });
@@ -154,7 +167,10 @@ function bind() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   });
-  $("set-shots").addEventListener("change", (e) => saveSettings({ shots: e.target.checked }));
+  $("set-shots").addEventListener("change", (e) => {
+    state("shots", e.target.checked ? "включены" : "выключены");
+    return saveSettings({ shots: e.target.checked });
+  });
   $("shots-clear").addEventListener("click", async () => {
     if (!(await confirmDlg("Удалить все снимки?", "Снимки страниц исчезнут из предпросмотра. Сами ссылки останутся в списке.", "Удалить снимки"))) return;
     await clearShots();
@@ -238,11 +254,14 @@ export async function openSettings(changed) {
     ? "Для боковой панели. Во вкладке масштаб настраивается отдельно."
     : "Для страницы во вкладке. В боковой панели масштаб настраивается отдельно.";
   $("set-shots").checked = settings.shots !== false;
+  state("shots", settings.shots !== false ? "включены" : "выключены");
   applyAutoSleep(Number(settings.autoSleepHours) || 0);
   await backupStatus();
   await syncStatus();
   await shotsCount();
   hint("");
+  // свёрнуто всё, кроме того, без чего не работает отправка
+  document.querySelectorAll(".set-more").forEach((d) => (d.open = d.dataset.set === "bot" && !s.token));
   $("settings-dlg").showModal();
   $("settings-dlg").scrollTop = 0;
   // без рамки фокуса на «×» при открытии: фокус — на само окно
