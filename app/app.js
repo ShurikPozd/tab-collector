@@ -191,7 +191,7 @@ function fillShots(root) {
     if (!box) return;
     const page = img.dataset.page || "";
     box.classList.remove("shot");
-    box.classList.add("no-shot");
+    box.classList.add("icon");
     box.innerHTML = box.classList.contains("r-thumb")
       ? `<span class="fav fav-big">${favImg("", page)}</span>`
       : `<img class="favimg" src="${esc(page ? siteFav(page) : "")}" alt="" />`;
@@ -492,7 +492,7 @@ function renderOpen() {
               // в плитках — снимок страницы (если вы на неё заходили) или крупная иконка сайта
               const thumb = st.shotKeys.has(key)
                 ? `<span class="r-thumb shot"><img class="cover" data-shot="${esc(key)}" data-page="${esc(t.url)}" alt="" /></span>`
-                : `<span class="r-thumb"><span class="fav fav-big">${favImg(t.favIconUrl, t.url)}</span></span>`;
+                : `<span class="r-thumb icon"><span class="fav fav-big">${favImg(t.favIconUrl, t.url)}</span></span>`;
               return `<label class="row${s ? " off" : ""}" data-tab="${t.id}">
                 ${thumb}
                 <span class="chk"><input type="checkbox" ${st.openSel.has(t.id) ? "checked" : ""} ${s ? "disabled" : ""} aria-label="Выбрать вкладку" /><span class="box"></span></span>
@@ -536,10 +536,10 @@ function renderOpen() {
   all.checked = total > 0 && sel >= total;
   all.indeterminate = sel > 0 && sel < total;
   all.disabled = total === 0;
-  $("open-summary").innerHTML = `${esc(nTabs(total))}<span class="s-more"> на ${esc(nSites(groups.length))}</span>`;
+  $("open-summary").innerHTML = `${esc(nTabs(total))}${st.scope === "window" ? " в этом окне" : `<span class="s-more"> на ${esc(nSites(groups.length))}</span>`}`;
+  $("open-summary").classList.toggle("keep", st.scope === "window"); // показаны не все вкладки — об этом видно всегда
   $("open-picked").innerHTML = `Выбрано <b>${sel}</b> из ${total}`;
   $("open-pick").hidden = !sel;
-  $("scope").hidden = st.scope === "all" && st.windows < 2; // окно одно — выбирать не из чего
   // дубли: одна и та же страница открыта несколько раз
   const dups = findDuplicates(st.tabs.filter((t) => tabState(t) === ""), normalizeUrl);
   st.dups = dups.close;
@@ -902,14 +902,6 @@ function bindOpen() {
     else st.openSel.clear();
     renderOpen();
   });
-  document.querySelectorAll("[data-scope]").forEach((b) =>
-    b.addEventListener("click", async () => {
-      st.scope = b.dataset.scope;
-      document.querySelectorAll("[data-scope]").forEach((x) => x.setAttribute("aria-checked", String(x === b)));
-      await reloadTabs();
-      renderOpen();
-    })
-  );
 
   $("collect-btn").addEventListener("click", () => collectNow(liveTabs([...st.openSel])));
   $("close-btn").addEventListener("click", () => closeNow(liveTabs([...st.openSel])));
@@ -1093,7 +1085,7 @@ function card(it) {
     ? `<span class="thumb${["anime", "manga", "ranobe", "character", "person"].includes(it.kind) ? " poster" : ""}"><img class="cover" src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" /></span>`
     : st.shotKeys.has(it.nkey)
       ? `<span class="thumb shot"><img class="cover" data-shot="${esc(it.nkey)}" data-page="${esc(it.url)}" alt="" /></span>`
-      : `<span class="thumb"><img class="favimg" src="${esc(it.favicon || siteFav(it.url))}" alt="" loading="lazy" /></span>`;
+      : `<span class="thumb icon"><img class="favimg" src="${esc(it.favicon || siteFav(it.url))}" alt="" loading="lazy" /></span>`;
   const foot = [
     `<span>${esc(dateText(it.addedAt))}</span>`,
     folder ? `<span>${icon("folder", 14).replace("<svg", '<svg style="display:inline;vertical-align:-2px;margin-right:4px"')}${esc(folder.name)}</span>` : "",
@@ -1106,13 +1098,12 @@ function card(it) {
     ${thumb}
     <div class="c-body">
       <div class="c-kicker"><span class="tag kind">${esc(it.icon)} ${esc(it.kindLabel)}</span>${it.mark ? `<span class="tag mark mark-${esc(it.mark)}">${MARK_ICON[it.mark] || ""} ${esc(markLabel(it.mark, it.kind))}</span>` : ""}<span>${esc(siteLabel(it))}</span></div>
-      <a class="c-title" href="${esc(it.url)}" data-open>${hl(it.title || it.url, st.q)}</a>
+      <a class="c-title" href="${esc(it.url)}" data-open title="${st.openKeys && st.openKeys.has(it.nkey) ? "Перейти к открытой вкладке" : "Открыть"}">${hl(it.title || it.url, st.q)}</a>
       ${it.meta ? `<div class="c-meta">${hl(it.meta, st.q)}</div>` : ""}
       ${it.description ? `<div class="c-desc">${hl(it.description, st.q)}</div>` : ""}
       <div class="c-foot">${foot}</div>
     </div>
     <div class="c-actions">
-      <button type="button" class="icon-btn" data-act="open" title="${st.openKeys && st.openKeys.has(it.nkey) ? "Перейти к открытой вкладке" : "Открыть"}" aria-label="${st.openKeys && st.openKeys.has(it.nkey) ? "Перейти к открытой вкладке" : "Открыть"}">${icon("external", 18)}</button>
       <button type="button" class="icon-btn" data-act="mark" aria-haspopup="menu" title="Отметить: хочу, смотрю, готово" aria-label="Отметить">${icon("star", 18)}</button>
       <button type="button" class="icon-btn" data-act="del" title="Убрать из списка" aria-label="Убрать из списка">${icon("trash", 18)}</button>
     </div>
@@ -1299,6 +1290,11 @@ function toggleMenu(anchor, kind, html) {
 
 const menuItem = (attr, ic, text, extra = "") => `<button type="button" ${attr}>${icon(ic, 18)}<span class="m-label">${text}</span>${extra}</button>`;
 const menuRadio = (attr, ic, text, on) => menuItem(`${attr} aria-checked="${on}"`, ic, text, `<span class="m-count">${on ? icon("check", 16) : ""}</span>`);
+// окно одно — выбирать не из чего
+const scopeItems = () =>
+  st.scope === "all" && st.windows < 2
+    ? ""
+    : `<hr />${menuRadio('data-scope-pick="all"', "layers", "Все окна", st.scope === "all")}${menuRadio('data-scope-pick="window"', "tabs", "Только это окно", st.scope === "window")}`;
 const layoutItems = (view) =>
   menuRadio(`data-layout-pick="tiles" data-for="${view}"`, "grid", "Плитками", st.layout[view] === "tiles") + menuRadio(`data-layout-pick="list" data-for="${view}"`, "list", "Списком", st.layout[view] === "list");
 
@@ -1410,7 +1406,6 @@ function bindLib() {
     }
     const act = e.target.closest("[data-act]");
     if (act) {
-      if (act.dataset.act === "open") return openItems([it]);
       if (act.dataset.act === "del") return deleteItems([id]);
       if (act.dataset.act === "mark") {
         e.stopPropagation();
@@ -1532,6 +1527,14 @@ function bindLib() {
       applyLayout();
       render();
       await saveSettings({ [view === "open" ? "layoutOpen" : "layoutLib"]: st.layout[view] });
+      return;
+    }
+    const sp = e.target.closest("[data-scope-pick]");
+    if (sp) {
+      closeMenu(true);
+      st.scope = sp.dataset.scopePick;
+      await reloadTabs();
+      renderOpen();
       return;
     }
     const fd = e.target.closest("[data-folder-do]");
@@ -1809,7 +1812,7 @@ async function init() {
   applyLayout();
   $("open-view-btn").addEventListener("click", (e) => {
     e.stopPropagation();
-    toggleMenu(e.currentTarget, "open-view", () => layoutItems("open"));
+    toggleMenu(e.currentTarget, "open-view", () => layoutItems("open") + scopeItems());
   });
   document.querySelectorAll("[data-unpick]").forEach((b) =>
     b.addEventListener("click", () => {

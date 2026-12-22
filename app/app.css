@@ -668,12 +668,6 @@ input:disabled + .box {
   width: min(480px, calc(100vw - 32px));
 }
 
-.note {
-  margin: 0 0 14px;
-  color: var(--muted);
-  font-size: 0.92rem;
-}
-
 /* ---------------------------------------------------------------- открытые: группы по сайтам */
 .groups {
   display: flex;
@@ -1175,10 +1169,6 @@ mark {
 /* снимок страницы вместо иконки: верх страницы, по ширине миниатюры */
 .thumb.shot img.cover {
   object-position: top center;
-}
-
-.thumb.no-shot {
-  display: none;
 }
 
 /* ---------------------------------------------------------------- предпросмотр при наведении */
@@ -2475,57 +2465,25 @@ mark {
   }
 }
 
-/* узко: «Все окна / Это окно» и «Закрыть дубли» — второй строкой, без пустоты справа */
-@container page (max-width: 48em) {
-  .bar .scope,
-  .bar #dups-btn {
-    order: 1;
-    flex: 1 1 auto;
-  }
-  .scope button {
-    flex: 1 1 auto;
-  }
-}
-
-/* «Окна», «Закрыть дубли» и «Вид» — в одну строку со счётчиком */
+/* «Закрыть дубли» и «Вид» — в одну строку со счётчиком; в узкой панели дубли — второй строкой */
 @container page (max-width: 60em) {
   .bar .s-more,
-  #dups-btn [data-icon],
-  #open-view-btn > [data-icon="layers"] {
+  #dups-btn [data-icon] {
     display: none;
-  }
-  .scope button,
-  #dups-btn,
-  #open-view-btn {
-    padding: 0 12px;
-  }
-  #view-open .bar {
-    gap: 10px;
   }
 }
 
 @container page (max-width: 40em) {
-  .scope button {
-    padding: 0 8px;
-  }
-  #dups-btn {
-    padding: 0 10px;
-  }
-}
-
-@container page (max-width: 24em) {
-  .bar .bar-end {
-    order: 1;
-  }
   .bar #dups-btn {
-    order: 2;
+    order: 1;
+    flex: 1 1 100%;
   }
 }
 
-@container page (max-width: 19em) {
-  #view-open .bar-end,
-  #open-view-btn {
-    flex: 1 1 auto;
+/* очень узко: число и так видно на вкладке раздела и у групп — «Вид» остаётся в строке с флажком */
+@container page (max-width: 23em) {
+  .bar .summary:not(.keep) {
+    display: none;
   }
 }
 
@@ -2548,30 +2506,24 @@ mark {
   gap: 7px;
 }
 
-/* плитка без картинки и без снимка: не тратим место на большой пустой квадрат */
-.cards.tiles .card > .thumb:not(.poster):not(.shot):has(img.favimg),
-.cards.tiles .card > .thumb:not(.poster):not(.shot):has(svg) {
-  aspect-ratio: 3 / 1;
+/* нет ни картинки, ни снимка — низкая полоса, значок сайта ровно посередине */
+.cards.tiles .card > .thumb.icon {
+  height: 5.5rem;
+  aspect-ratio: auto;
 }
 
-/* снимка не оказалось — миниатюра с иконкой сайта (подставляется в fillShots) */
-.cards.tiles .card > .thumb.no-shot {
-  aspect-ratio: 3 / 1;
+.cards.tiles .card > .thumb.icon img.favimg {
+  width: 2.4rem;
+  height: 2.4rem;
 }
 
-/* кнопки карточки видны всегда (не при наведении) — значок сайта стоит рядом с флажком, а не под ними */
-@container page (max-width: 60em) {
-  .cards.tiles .card > .thumb:not(.poster):not(.shot) {
-    place-items: center start;
-    padding-left: calc(1.4rem + 36px);
-  }
-  .cards.tiles .card > .thumb:not(.poster):not(.shot) img.favimg {
-    width: 2.4rem;
-    height: 2.4rem;
+@container page (max-width: 46.7em) {
+  .tiles .r-thumb.icon {
+    height: 5.5rem;
   }
 }
 
-/* очень узко: заголовок окна и «×» — меньше; на карточке трём кнопкам и флажку едва хватает места —
+/* очень узко: заголовок окна и «×» — меньше; на карточке кнопкам и флажку едва хватает места —
    значок сайта уступает (сайт подписан ниже) */
 @container page (max-width: 19em) {
   .dlg-head {
@@ -2584,7 +2536,7 @@ mark {
     width: 2.4rem;
     height: 2.4rem;
   }
-  .cards.tiles .card > .thumb:not(.poster):not(.shot) img.favimg {
+  .cards.tiles .card > .thumb.icon img.favimg {
     display: none;
   }
 }

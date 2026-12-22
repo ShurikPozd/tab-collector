@@ -81,10 +81,11 @@ const server = createServer((q, r) => {
 }).listen(PORT, "127.0.0.1");
 const HOSTS = ["shiki", "ochen-dlinnyy-poddomen.i-esche-odin.primer-sayta", "docs"];
 const now = Date.now();
+const COVER = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#4a3f7a"/><circle cx="320" cy="180" r="90" fill="#8b7cff"/></svg>')}`;
 const items = Array.from({ length: Number(arg("items", 160)) }, (_, i) => {
   const url = i % 4 === 0 ? `https://shikimori.one/animes/${5000 + i}` : i % 4 === 1 ? `https://www.youtube.com/watch?v=abcdefgh${String(i).padStart(3, "0")}` : `https://${i % 8 === 2 ? "ochen-dlinnyy-poddomen.i-esche-odin.primer-sayta.example.com" : `site${i % 23}.example.com`}/statya/${i}`;
   const it = makeItem({ url, title: i % 5 ? `Запись ${i}` : `${LONG} ${i}` }, { description: i % 3 ? "Короткое описание." : `${LONG}. ${LONG}.` }, now - i * 3600e3, now - Math.floor(i / 30) * 864e5);
-  return { ...it, image: "", enrich: "done", meta: i % 4 ? "" : "2023 · TV Сериал · 28 эпизодов · ★ 9.1", folder: i % 6 ? null : `f${i % 5}`, mark: ["want", "doing", "done", null, null][i % 5], sentAt: i % 7 ? null : now, sentCategory: i % 7 ? "" : "Аниме и всё, что с ним связано" };
+  return { ...it, image: i % 4 === 1 && i % 8 !== 5 ? COVER : "", enrich: "done", meta: i % 4 ? "" : "2023 · TV Сериал · 28 эпизодов · ★ 9.1", folder: i % 6 ? null : `f${i % 5}`, mark: ["want", "doing", "done", null, null][i % 5], sentAt: i % 7 ? null : now, sentCategory: i % 7 ? "" : "Аниме и всё, что с ним связано" };
 });
 const folders = ["Посмотреть зимой, когда будет время и настроение для этого", "Работа", "Рецепты", "Оченьдлинноеназваниебезпробеловвообщеникаких", "Кино"].map((name, i) => ({ id: `f${i}`, name }));
 
@@ -181,6 +182,12 @@ function audit() {
   }
   // короткая подпись фильтра не режется («Все», а не «В…»)
   for (const e of root.querySelectorAll(".nav-pick .n-label")) if (seen(e) && e.textContent.length < 9 && e.scrollWidth > e.clientWidth + 1) bad.add(`подпись фильтра обрезана: ${name(e)}`);
+  // значок сайта — ровно посередине своей полосы, картинка — во всю полосу
+  for (const i of root.querySelectorAll(".tiles .thumb img, .tiles .r-thumb img")) {
+    if (!seen(i)) continue;
+    const [p, q] = [i.getBoundingClientRect(), i.closest(".thumb, .r-thumb").getBoundingClientRect()];
+    if (Math.abs(p.left + p.right - q.left - q.right) > 3) bad.add(`картинка карточки не по центру: ${i.className}`);
+  }
   // значок сайта на карточке не заходит под её кнопки
   for (const i of root.querySelectorAll(".card .thumb img.favimg")) {
     const p = i.getBoundingClientRect();
@@ -223,7 +230,9 @@ const STATES = [
   ["open-tiles-menu", `ctx($(".g-head"))`],
   ["open-tiles-group", `const g = $(".group:not(.open) .chev"); if (g) g.click(); await nap(); await pick(true)`],
   ["open-list", `await view("open", "list")`],
-  ["open-two-windows", `$("#scope").hidden = false`],
+  ["open-menu-view", `const s = $("#scope"); if (s) s.hidden = false; else $("#open-view-btn").click()`],
+  ["do-one-window", `const n = () => parseInt($("#open-summary").textContent); const wait = async (f, why) => { for (let i = 0; i < 80 && !f(); i++) await nap(25); if (!f()) throw Error(why); }; await shut(); const was = n(); const w = await chrome.windows.create({ url: "http://docs.test/500", focused: false }); await wait(() => n() === was + 1, "вкладка второго окна не появилась"); $("#open-view-btn").click(); if (!$('[data-scope-pick="window"]')) throw Error("нет выбора окна"); $('[data-scope-pick="window"]').click(); await wait(() => $("#open-summary").textContent.includes("в этом окне") && n() === was, "«Только это окно» не сработало"); $("#open-view-btn").click(); $('[data-scope-pick="all"]').click(); await wait(() => n() === was + 1, "«Все окна» не сработало"); $("#open-view-btn").click(); window.w2 = w.id`],
+  ["do-one-window-end", `await chrome.windows.remove(window.w2); await nap(300); $("#open-view-btn").click(); if ($("[data-scope-pick]")) throw Error("окно одно, а выбор окна остался")`],
   ["open-list-menu", `await pick(false); const r = [...document.querySelectorAll(".row:not(.off)")].pop(); r.scrollIntoView({ block: "center" }); await nap(150); ctx(r)`],
   ["open-toast", `const m = await import("./app.js"); m.toast("Закрыто: 12 вкладок (оставлены открытыми: с недописанным текстом — 3, закреплённые — 2)", () => {}, { stay: true })`],
   ["open-none", `const q = $("#q"); q.value = "йцукен"; q.dispatchEvent(new Event("input", { bubbles: true })); await nap(300)`],

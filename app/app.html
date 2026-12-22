@@ -35,16 +35,11 @@
     <!-- ===================== Открытые вкладки ===================== -->
     <main id="view-open" class="view" role="tabpanel" aria-labelledby="tab-open">
       <div class="bar">
-        <label class="check-all"><input id="open-all" type="checkbox" /><span class="box"></span><span>Выбрать все</span></label>
+        <label class="check-all" title="Shift+щелчок — выбрать подряд, правый щелчок по вкладке — её меню. Закреплённые вкладки, служебные страницы Chrome и вкладка, с которой вы открыли сборщик, не трогаются."><input id="open-all" type="checkbox" /><span class="box"></span><span>Выбрать все</span></label>
         <span id="open-summary" class="summary" role="status"></span>
-        <div id="scope" class="seg scope" role="radiogroup" aria-label="Какие окна" hidden>
-          <button type="button" data-scope="all" aria-checked="true" role="radio">Все окна</button>
-          <button type="button" data-scope="window" aria-checked="false" role="radio">Это окно</button>
-        </div>
         <button id="dups-btn" type="button" class="ghost" hidden title="Одна и та же страница открыта несколько раз — оставить по одной копии"><span data-icon="copy"></span><span class="label" id="dups-label">Закрыть дубли</span></button>
-        <span class="bar-end"><button id="open-view-btn" type="button" class="ghost view-btn" aria-haspopup="menu" aria-expanded="false" title="Вид: плитками или списком"><span data-icon="layers" data-size="16"></span><span class="label">Вид</span><span class="chev-down" data-icon="chevron" data-size="14"></span></button></span>
+        <span class="bar-end"><button id="open-view-btn" type="button" class="ghost view-btn" aria-haspopup="menu" aria-expanded="false" title="Вид: плитками или списком, какие окна"><span data-icon="layers" data-size="16"></span><span class="label">Вид</span><span class="chev-down" data-icon="chevron" data-size="14"></span></button></span>
       </div>
-      <p class="note" title="Shift+щелчок — выбрать подряд, правый щелчок по вкладке — её меню. Закреплённые вкладки, служебные страницы Chrome и вкладка, с которой вы открыли сборщик, не трогаются.">Отметьте вкладки — кнопки будут внизу.</p>
       <div id="open-list" class="groups" tabindex="-1"></div>
       <div id="open-empty" class="empty" hidden>
         <span data-icon="tabs" data-size="40"></span>
