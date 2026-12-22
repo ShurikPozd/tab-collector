@@ -47,6 +47,37 @@ export async function grab(tab, timeout = 1500) {
   }
 }
 
+/**
+ * Закрыть вкладки и вернуть номера тех, что действительно закрылись (Set) — по свежему списку вкладок,
+ * а не по ответу Chrome: на первой уже закрытой он прерывает всю пачку, а если страница спрашивает
+ * «Покинуть сайт?», не отвечает вовсе, пока вы не решите. Ждём, пока вкладки убывают; перестали — идём дальше.
+ */
+export async function removeTabs(ids, idle = 2500) {
+  const open = async () => new Set((await chrome.tabs.query({})).map((t) => t.id));
+  for (let i = 0; i < ids.length; i += 50) {
+    const part = ids.slice(i, i + 50);
+    let settled = false;
+    const run = chrome.tabs
+      .remove(part)
+      .catch(() => Promise.all(part.map((id) => chrome.tabs.remove(id).catch(() => {})))) // какую-то уже закрыли — по одной
+      .then(() => (settled = true));
+    let left = part.length;
+    let since = Date.now();
+    while (!settled) {
+      await Promise.race([run, new Promise((r) => setTimeout(r, 200))]);
+      if (settled) break;
+      const now = await open();
+      const n = part.filter((id) => now.has(id)).length;
+      if (n < left) {
+        left = n;
+        since = Date.now();
+      } else if (Date.now() - since > idle) break;
+    }
+  }
+  const now = await open();
+  return new Set(ids.filter((id) => !now.has(id)));
+}
+
 /** Вкладки, которые нельзя трогать: закреплённые, сама страница расширения, служебные. */
 export function untouchable(tab, extOrigin) {
   if (tab.pinned) return "pinned";
@@ -60,7 +91,7 @@ export function untouchable(tab, extOrigin) {
  * Собрать вкладки в список и закрыть их. onProgress(done, total).
  * Вкладки с недописанным текстом (или которые не успели проверить) сохраняются в список,
  * но остаются открытыми (kept).
- * Возвращает { added, merged, ids, items (закрытые), kept (оставлены открытыми) }.
+ * Возвращает { added, merged, ids, items (закрытые), kept, unchecked, moved, stuck (оставлены открытыми) }.
  */
 export async function collectTabs(tabs, { close = true, onProgress } = {}) {
   const startedAt = Date.now(); // одно время на весь сбор — по нему «Собранные» группируются «по сборам»
@@ -107,20 +138,13 @@ export async function collectTabs(tabs, { close = true, onProgress } = {}) {
         moved.add(t.id);
       }
     }
-    res.items = items.filter((x) => !drafts.has(x.tabId)).map((x) => x.item);
     res.kept = drafts.size - unchecked.size - moved.size;
     res.unchecked = unchecked.size;
     res.moved = moved.size; // вы на них перешли или они сменили страницу во время сбора
     const ids = tabs.map((t) => t.id).filter((id) => !drafts.has(id));
-    for (let i = 0; i < ids.length; i += 50) {
-      const part = ids.slice(i, i + 50);
-      try {
-        await chrome.tabs.remove(part);
-      } catch (e) {
-        // одну из вкладок уже закрыли — остальные закрываем по одной
-        for (const id of part) await chrome.tabs.remove(id).catch(() => {});
-      }
-    }
+    const gone = await removeTabs(ids);
+    res.items = items.filter((x) => gone.has(x.tabId)).map((x) => x.item);
+    res.stuck = ids.length - gone.size; // страница спрашивает «Покинуть сайт?»
   }
   return res;
 }
@@ -132,15 +156,24 @@ function hasDraft() {
   // строку поиска страница часто заполняет сама (YouTube, Google) — это не черновик
   // только для однострочных полей: <textarea name="text"> — это комментарий, а не поиск
   const isSearch = (f) => f.tagName === "INPUT" && (f.type === "search" || /^(q|query|search|text)$/i.test(f.name || "") || !!f.closest('[role="search"], form[action*="search"]'));
+  // редактор комментария, поста, письма (contenteditable): текст в нём, даже если вы уже щёлкнули мимо.
+  // Вложенное нередактируемое — подсказка «Напишите что-нибудь», а не ваш текст
+  const written = (el) => {
+    const c = el.cloneNode(true);
+    c.querySelectorAll('[contenteditable="false"]').forEach((x) => x.remove());
+    return !!c.textContent.replace(/[\u200b\ufeff]/g, "").trim();
+  };
+  // в Notion вся страница — редактор и сохраняется сама: там смотрим только поле, где вы сейчас пишете
+  const allEditor = /(^|\.)notion\.(so|site|com)$/.test(location.hostname);
   const scan = (root) => {
     const fields = root.querySelectorAll("textarea, input:not([type]), input[type=text], input[type=email], input[type=url], input[type=number], input[type=tel]");
     for (const f of fields) if (f.value && f.value !== f.defaultValue && !isSearch(f) && visible(f)) return true;
+    if (!allEditor) for (const el of root.querySelectorAll('[contenteditable]:not([contenteditable="false"])')) if (el.isContentEditable && visible(el) && written(el)) return true;
     for (const el of root.querySelectorAll("*")) if (el.shadowRoot && scan(el.shadowRoot)) return true;
     return false;
   };
-  // редактор поста/письма (contenteditable), в котором вы сейчас пишете
   const ed = document.activeElement;
-  const draft = scan(document) || !!(ed && ed.isContentEditable && ed.textContent.trim());
+  const draft = scan(document) || !!(ed && ed.isContentEditable && written(ed));
   return { draft, y: window.scrollY };
 }
 
@@ -167,11 +200,11 @@ export async function draftIn(tab) {
 /**
  * Просто закрыть вкладки — без сохранения в список. Как при сборе: вкладки с недописанным текстом
  * (или которые не успели проверить) и те, на которые вы тем временем перешли или которые сменили
- * страницу, остаются открытыми. Возвращает { closed: [{ url, windowId, index, scrollY }], drafts, unknown, moved }
+ * страницу, остаются открытыми. Возвращает { closed: [{ url, windowId, index, scrollY }], drafts, unknown, moved, stuck }
  * — closed для «Вернуть»: открыть в прежних окнах на прежних местах.
  */
 export async function closeTabs(tabs, onProgress) {
-  const out = { closed: [], drafts: 0, unknown: 0, moved: 0 };
+  const out = { closed: [], drafts: 0, unknown: 0, moved: 0, stuck: 0 };
   // перешли на вкладку или она сменила страницу (сравниваем с тем, что было в списке)
   const changed = (t, now) => !now || now.url !== t.url || (now.active && !t.active);
   const snap = async () => new Map((await chrome.tabs.query({}).catch(() => [])).map((x) => [x.id, x]));
@@ -206,17 +239,9 @@ export async function closeTabs(tabs, onProgress) {
     if (changed(t, n)) out.moved++;
     else go.push({ id: t.id, url: n.url, windowId: n.windowId, index: n.index, scrollY: ok.get(t.id) });
   }
-  // 3) закрываем пачками; не вышло — по одной (какую-то уже закрыли)
-  const gone = new Set();
-  for (let i = 0; i < go.length; i += 50) {
-    const part = go.slice(i, i + 50).map((x) => x.id);
-    try {
-      await chrome.tabs.remove(part);
-      part.forEach((id) => gone.add(id));
-    } catch (e) {
-      for (const id of part) await chrome.tabs.remove(id).then(() => gone.add(id), () => {});
-    }
-  }
+  // 3) закрываем
+  const gone = await removeTabs(go.map((x) => x.id));
+  out.stuck = go.length - gone.size; // страница спрашивает «Покинуть сайт?»
   out.closed = go.filter((x) => gone.has(x.id)).map(({ id, ...rest }) => rest);
   return out;
 }

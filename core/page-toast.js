@@ -57,6 +57,8 @@ export function showToast(text, kind) {
     pill = el("div", { class: "t", role: "status", title: "Скрыть" });
     root.append(pill);
     (document.body || document.documentElement).append(host);
+    // ушли со страницы — убираем: иначе «Назад» вернёт её вместе с крутилкой, которой уже нечего ждать
+    window.addEventListener("pagehide", () => host.remove(), { once: true });
   }
   const close = () => {
     clearTimeout(host.tcTimer);
@@ -88,7 +90,7 @@ export function showToast(text, kind) {
   return true;
 }
 
-/** Адрес для плашки: «kinopoisk.ru/film/9407853» вместо полного. */
+/** Адрес для плашки: «kinopoisk.ru/film/9407853» вместо полного; короткие параметры («watch?v=…») остаются. */
 export function shortUrl(url) {
   try {
     const u = new URL(url);
@@ -98,7 +100,9 @@ export function shortUrl(url) {
     } catch (e) {
       /* как есть */
     }
-    return u.hostname.replace(/^www\./, "") + path.replace(/\/+$/, "");
+    const v = u.searchParams.get("v");
+    const query = v ? `?v=${v}` : u.search.length <= 30 ? u.search : "";
+    return u.hostname.replace(/^www\./, "") + path.replace(/\/+$/, "") + query;
   } catch (e) {
     return String(url || "");
   }

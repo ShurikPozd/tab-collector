@@ -2293,6 +2293,10 @@ button.chev:hover {
   opacity: 1;
 }
 
+.row .r-close[aria-disabled="true"] {
+  opacity: 0.45;
+}
+
 .row .r-close:hover {
   color: var(--danger, #d14343);
 }

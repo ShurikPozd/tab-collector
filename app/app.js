@@ -3,7 +3,7 @@
 
 import { hydrateIcons, icon } from "./icons.js";
 import { isItemKey, load, removeItems, restoreItems, patchItems, addFolder, renameFolder, deleteFolder, saveSettings } from "../core/store.js";
-import { collectTabs, sleepTabs, closeTabs, untouchable, draftIn } from "../core/collect.js";
+import { collectTabs, sleepTabs, closeTabs, removeTabs, untouchable, draftIn } from "../core/collect.js";
 import { findDuplicates } from "../core/dups.js";
 import { plural } from "../core/format.js";
 import { MARKS, MARK_ICON, MARK_NAV, markLabel } from "../core/marks.js";
@@ -313,7 +313,8 @@ function dateText(ts) {
 }
 
 let toastTimer = null;
-export function toast(text, undo) {
+// stay — для долгого действия: висит, пока его не сменит итог (на всякий случай — не дольше 15 минут)
+export function toast(text, undo, { stay = false } = {}) {
   const el = $("toast");
   $("toast-text").textContent = text;
   const btn = $("toast-undo");
@@ -326,7 +327,7 @@ export function toast(text, undo) {
       }
     : null;
   el.hidden = false;
-  toastMs = undo ? 8000 : 4000;
+  toastMs = stay ? 15 * 60000 : undo ? 8000 : 4000;
   if (!toastBound) {
     toastBound = true;
     // пока подсказка в фокусе (Tab до «Вернуть») или под мышью — не прячем; ушли — отсчёт заново
@@ -498,7 +499,7 @@ function renderOpen() {
                 <span class="tags">${tags}</span>
                 <span class="r-acts">
                   <button type="button" class="icon-btn r-go" data-go title="Перейти к этой вкладке (или двойной щелчок)" aria-label="Перейти к вкладке ${esc(t.title || t.url)}">${icon("external", 18)}</button>
-                  ${s ? "" : `<button type="button" class="icon-btn r-close" data-close ${st.collecting ? "disabled" : ""} title="Закрыть вкладку, не сохраняя в список (можно вернуть)" aria-label="Закрыть вкладку ${esc(t.title || t.url)}">${icon("close", 18)}</button>`}
+                  ${s ? "" : `<button type="button" class="icon-btn r-close" data-close${st.collecting ? ' aria-disabled="true"' : ""} title="Закрыть вкладку, не сохраняя в список (можно вернуть)" aria-label="Закрыть вкладку ${esc(t.title || t.url)}">${icon("close", 18)}</button>`}
                 </span>
               </label>`;
             })
@@ -523,6 +524,7 @@ function renderOpen() {
   if (html !== st.openHtml) {
     st.openHtml = html;
     keepFocus(list, () => (list.innerHTML = html));
+    markMenu();
   }
   list.querySelectorAll('input[data-ind="1"]').forEach((i) => (i.indeterminate = true));
   fillShots(list);
@@ -559,14 +561,15 @@ function visibleSelectable() {
 
 /**
  * Shift+щелчок — как в проводнике и почте: всем строкам от прошлой отмеченной (anchor) до этой —
- * то же состояние, что у прошлой (отмечали — отмечаются, снимали — снимаются). order — строки по порядку на экране.
+ * то же состояние, что у прошлой (отмечали — отмечаются, снимали — снимаются). Выбор с тех пор сбросили
+ * (усыпили, сменили раздел) — прошлая не отмечена, но и снимать нечего: отмечаем. order — строки по порядку на экране.
  * Прошлой нет на экране (свернули группу, сменился поиск) — false: тогда просто переключаем одну.
  */
 function pickRange(sel, order, anchor, id) {
   const a = order.indexOf(anchor);
   const b = order.indexOf(id);
   if (anchor == null || a < 0 || b < 0) return false;
-  const on = sel.has(anchor);
+  const on = sel.has(anchor) || !sel.has(id);
   for (const x of order.slice(Math.min(a, b), Math.max(a, b) + 1)) on ? sel.add(x) : sel.delete(x);
   return true;
 }
@@ -580,8 +583,14 @@ function liveTabs(ids) {
   return st.tabs.filter((t) => want.has(t.id) && selectable(t));
 }
 
+/** Идёт сбор, закрытие или усыпление — второе не начинаем, но говорим об этом (пункты меню доступны всегда). */
+function busyNow() {
+  if (st.collecting) toast("Ещё идёт прошлое действие с вкладками — подождите пару секунд");
+  return !!st.collecting;
+}
+
 async function collectNow(tabs) {
-  if (!tabs.length || st.collecting) return;
+  if (!tabs.length || busyNow()) return;
   st.collecting = true;
   renderOpen();
   let res;
@@ -604,6 +613,7 @@ async function collectNow(tabs) {
     res.kept ? `${res.kept} с недописанным текстом оставлены открытыми` : "",
     res.unchecked ? `${res.unchecked} не успели проверить — оставлены открытыми` : "",
     res.moved ? `${res.moved} — вы на них перешли или они сменили страницу, оставлены открытыми` : "",
+    res.stuck ? `${res.stuck} ${plural(res.stuck, "просит", "просят", "просят")} подтвердить закрытие — оставлены открытыми` : "",
   ]
     .filter(Boolean)
     .join(", ");
@@ -624,7 +634,7 @@ async function collectNow(tabs) {
 }
 
 async function sleepNow(tabs) {
-  if (!tabs.length || st.collecting) return;
+  if (!tabs.length || busyNow()) return;
   st.collecting = true;
   renderOpen();
   let res;
@@ -654,7 +664,7 @@ async function sleepNow(tabs) {
 
 /** Просто закрыть — без сохранения в список; «Вернуть» откроет их в прежних окнах на прежних местах. */
 async function closeNow(tabs) {
-  if (!tabs.length || st.collecting) return;
+  if (!tabs.length || busyNow()) return;
   st.collecting = true;
   renderOpen();
   let res;
@@ -675,6 +685,7 @@ async function closeNow(tabs) {
     res.drafts && `${res.drafts} с недописанным текстом`,
     res.unknown && `${res.unknown} не удалось проверить`,
     res.moved && `${res.moved} — вы на них перешли или они сменили страницу`,
+    res.stuck && `${res.stuck} ${plural(res.stuck, "просит", "просят", "просят")} подтвердить закрытие`,
   ]
     .filter(Boolean)
     .join(", ");
@@ -698,17 +709,24 @@ async function sendTabsNow(ids, btn) {
   try {
     const busy = await navigator.locks.query().then((q) => q.held.some((l) => l.name === "tc-send"), () => false);
     const what = btn ? "текущая вкладка" : ids.length === 1 ? "вкладка" : nTabs(ids.length);
-    toast(busy ? `Идёт другая отправка — ${what} уйдёт сразу после неё…` : `Отправляю ${btn ? "текущую вкладку" : ids.length === 1 ? "вкладку" : nTabsAcc(ids.length)} в Telegram…`);
+    let said = "";
+    // подсказку с «Вернуть» от другого действия ходом отправки не затираем
+    const say = (text) => ($("toast").hidden || !said || $("toast-text").textContent === said) && toast((said = text), undefined, { stay: true });
+    say(busy ? `Идёт другая отправка — ${what} уйдёт сразу после неё…` : `Отправляю ${btn ? "текущую вкладку" : ids.length === 1 ? "вкладку" : nTabsAcc(ids.length)} в Telegram…`);
     const results = [];
-    for (const tabId of ids) results.push((await chrome.runtime.sendMessage({ type: "send-tab", tabId }).catch(() => null)) || { ok: false, text: "не получилось — попробуйте ещё раз." });
-    if (results.length === 1) {
+    for (const tabId of ids) {
+      if (results.length) say(`Отправляю в Telegram: ${results.length + 1} из ${ids.length}…`);
+      results.push((await chrome.runtime.sendMessage({ type: "send-tab", tabId }).catch(() => null)) || { ok: false, text: "не получилось — попробуйте ещё раз." });
+      if (results[results.length - 1].fatal) break; // нет связи или бот просит подождать — с остальными будет то же
+    }
+    if (ids.length === 1) {
       const r = results[0];
       const name = r.title ? `«${short(r.title, 60)}»` : "Вкладка";
       return toast(r.ok ? `${name} — в Telegram${r.text ? `, ${r.text}` : ""}` : `Не отправлено: ${r.text}`);
     }
     const ok = results.filter((r) => r.ok).length;
     const bad = results.find((r) => !r.ok);
-    toast(ok === results.length ? `В Telegram: ${nTabsAcc(ok)}` : `В Telegram: ${ok} из ${results.length}. Не отправлено: ${bad.text}`);
+    toast(ok === ids.length ? `В Telegram: ${nTabsAcc(ok)}` : `В Telegram: ${ok} из ${ids.length}. ${bad.fatal ? "Остановлено" : "Не отправлено"}: ${bad.text}`);
   } finally {
     if (btn) btn.removeAttribute("aria-busy");
     await reloadItems(); // отправленные появились в «Собранных» с отметкой «В Telegram»
@@ -717,9 +735,19 @@ async function sendTabsNow(ids, btn) {
 }
 
 // ---------------------------------------------------------------- меню по правому щелчку на вкладках
-let tabMenu = null; // { ids, mark } — над какими вкладками действуем и что подсвечено
+let tabMenu = null; // { ids, site } — над какими вкладками действуем (site — меню открыто с заголовка сайта)
 
-function showTabMenu(e, ids, { opener, mark, site } = {}) {
+/** Подсветить строки, над которыми открыто меню; список перерисовался — заново, и фокус вернётся на новую строку. */
+function markMenu() {
+  if ($("folder-menu").hidden || $("folder-menu").dataset.kind !== "tab" || !tabMenu) return;
+  const list = $("open-list");
+  const head = tabMenu.site && list.querySelector(`[data-site="${CSS.escape(tabMenu.site)}"] .g-head`);
+  const rows = tabMenu.site ? [head] : [...list.querySelectorAll(".row")].filter((r) => tabMenu.ids.includes(Number(r.dataset.tab)));
+  rows.forEach((x) => x && x.classList.add("menu-on"));
+  if (menuOpener && !menuOpener.isConnected && rows[0]) menuOpener = rows[0].querySelector("input:not(:disabled), [data-go], .chev") || menuOpener;
+}
+
+function showTabMenu(e, ids, { opener, site } = {}) {
   closeMenu(); // прежнее меню (например, «Отметка») — закрыто как следует, с aria-expanded
   const menu = $("folder-menu");
   const tabs = ids.map((id) => st.tabs.find((t) => t.id === id)).filter(Boolean);
@@ -746,13 +774,12 @@ function showTabMenu(e, ids, { opener, mark, site } = {}) {
     .replace(/^(<hr \/>)+|(<hr \/>)+$/g, "")
     .replace(/(<hr \/>){2,}/g, "<hr />");
   if (!menu.innerHTML.trim()) return;
-  tabMenu = { ids: tabs.map((t) => t.id), mark };
-  document.querySelectorAll(".menu-on").forEach((x) => x.classList.remove("menu-on"));
-  (mark || []).forEach((x) => x.classList.add("menu-on"));
+  tabMenu = { ids: tabs.map((t) => t.id), site };
   // мышью — где щёлкнули; с клавиатуры (Shift+F10, клавиша меню) — под строкой
   const box = (opener.closest(".row, .g-head") || opener).getBoundingClientRect(); // строка, по которой щёлкнули
   const inside = e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
   placeMenu(opener, inside ? { x: e.clientX, y: e.clientY } : { x: box.left + 16, y: Math.min(box.bottom, box.top + 56) });
+  markMenu();
 }
 
 async function runTabMenu(act) {
@@ -799,6 +826,7 @@ function bindOpen() {
     const cl = e.target.closest("[data-close]");
     if (cl) {
       e.preventDefault();
+      if (e.detail > 1) return; // двойной щелчок: первая закрылась, под мышью уже крестик соседней
       return closeNow(liveTabs([Number(cl.closest(".row").dataset.tab)]));
     }
     const row = e.target.closest(".row");
@@ -850,13 +878,12 @@ function bindOpen() {
     if (row) {
       const id = Number(row.dataset.tab);
       const sel = st.openSel.has(id) && st.openSel.size > 1 ? liveTabs([...st.openSel]).map((t) => t.id) : [id];
-      const mark = sel.length > 1 ? [...$("open-list").querySelectorAll(".row")].filter((r) => sel.includes(Number(r.dataset.tab))) : [row];
       const opener = row.querySelector("input:not(:disabled), [data-go]");
-      return showTabMenu(e, sel, { opener, mark });
+      return showTabMenu(e, sel, { opener });
     }
     const site = head.parentElement.dataset.site;
     const tabs = (openGroups().find(([s]) => s === site) || [, []])[1];
-    showTabMenu(e, tabs.map((t) => t.id), { opener: head.querySelector(".g-chk input:not(:disabled), .chev"), mark: [head], site });
+    showTabMenu(e, tabs.map((t) => t.id), { opener: head.querySelector(".g-chk input:not(:disabled), .chev"), site });
   });
   $("open-all").addEventListener("change", (e) => {
     const tabs = visibleSelectable();
@@ -887,6 +914,7 @@ function bindOpen() {
     const closing = new Set(); // закрытые и закрываемые прямо сейчас (воркеры идут параллельно)
     let skipped = 0;
     let unknown = 0;
+    let stuck = 0;
     try {
       // пока было открыто окно подтверждения, вкладки могли измениться — пересчитываем по свежему
       // списку, но закрываем только те, что были в подтверждённом числе
@@ -917,12 +945,8 @@ function bindOpen() {
             closing.delete(t.id);
             continue;
           }
-          try {
-            await chrome.tabs.remove(t.id);
-            closed.push(t);
-          } catch (e) {
-            /* уже закрыта */
-          }
+          if ((await removeTabs([t.id])).has(t.id)) closed.push(t);
+          else stuck++; // страница спрашивает «Покинуть сайт?»
         }
       };
       await navigator.locks.request("tc-collect", () => Promise.all(Array.from({ length: Math.min(8, queue.length) }, worker)));
@@ -931,7 +955,7 @@ function bindOpen() {
       await reloadTabs();
       renderOpen();
     }
-    const kept = [skipped && `${skipped} с недописанным текстом`, unknown && `${unknown} не удалось проверить`].filter(Boolean).join(", ");
+    const kept = [skipped && `${skipped} с недописанным текстом`, unknown && `${unknown} не удалось проверить`, stuck && `${stuck} ${plural(stuck, "просит", "просят", "просят")} подтвердить закрытие`].filter(Boolean).join(", ");
     toast(`Закрыто дублей: ${closed.length}${kept ? ` (оставлены: ${kept})` : ""}`, closed.length ? async () => {
       // force: такая страница открыта (оставленная копия), но вернуть нужно именно закрытые копии
       // в прежние окна и на прежние места (по порядку, чтобы номера мест не сбивались)

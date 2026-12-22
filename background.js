@@ -161,7 +161,8 @@ async function sendBusy() {
   }
 }
 
-// notify: false — когда спрашивает сборщик (он сам покажет итог); возвращает { ok, text, title }
+// notify: false — когда спрашивает сборщик (он сам покажет итог); возвращает { ok, text, title, fatal }
+// (fatal — не в самой ссылке дело: нет связи, секрета или бот просит подождать — следующие слать незачем)
 async function sendToBot(tab, linkUrl, { notify = true } = {}) {
   if (!tab || tab.id == null) [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (!tab) return { ok: false, text: "Нет текущей вкладки." };
@@ -177,7 +178,10 @@ async function sendToBot(tab, linkUrl, { notify = true } = {}) {
   say("Отправляю в Telegram…", "wait"); // бот мог уснуть — ответ бывает и через минуту
   let ok = false;
   let text = "";
+  let fatal = false;
   let title = tab.title || url;
+  // пока бот просыпается, не даём фону уснуть: Chrome гасит его через 30 с без дел, и итог бы потерялся
+  const keep = setInterval(() => chrome.runtime.getPlatformInfo().catch(() => {}), 20000);
   try {
     // страница — с её названием и описанием; ссылка — только адрес (название бот найдёт сам)
     const g = linkUrl ? {} : await grab(tab);
@@ -188,9 +192,11 @@ async function sendToBot(tab, linkUrl, { notify = true } = {}) {
     const first = (await load()).items.find((x) => x.nkey === item.nkey) || item;
     title = first.title || title;
     // по очереди с отправкой из сборщика — тот же замок; занят — говорим, что ждём
-    if (await sendBusy()) say("Идёт другая отправка — эта ссылка уйдёт сразу после неё…", "wait");
+    const queued = await sendBusy();
+    if (queued) say("Идёт другая отправка — эта ссылка уйдёт сразу после неё…", "wait");
     const res = await navigator.locks.request("tc-send", async () => {
       await badge("…", tab.id, 0); // значок прежней отправки мог её «…» сменить
+      if (queued) say("Отправляю в Telegram…", "wait"); // очередь дошла
       // пока ждали очереди, запись могли отправить (из окна сборщика) или удалить — берём свежую
       let it = (await load()).items.find((x) => x.nkey === item.nkey);
       if (!it) {
@@ -217,9 +223,12 @@ async function sendToBot(tab, linkUrl, { notify = true } = {}) {
       if (ok) text = r.status === "exists" ? "уже была в архиве бота" : r.category ? `в папке «${r.category}»` : "";
       else if (!r && res.skipped) text = "адрес слишком длинный или с ошибкой — его не отправляли.";
       else text = res.error || (r && r.error) || "бот не принял ссылку.";
+      fatal = !ok && !!res.error;
     }
   } catch (e) {
     text = "не получилось — попробуйте ещё раз.";
+  } finally {
+    clearInterval(keep);
   }
   const name = /^https?:\/\//i.test(title) ? shortUrl(title) : title; // у ссылки названия ещё нет — коротко адрес
   const short = name.length > 80 ? `${name.slice(0, 79)}…` : name;
@@ -228,7 +237,7 @@ async function sendToBot(tab, linkUrl, { notify = true } = {}) {
   // сборщик закрыли посреди отправки — ошибку всё равно покажем, а не потеряем
   else if (notify || !(await appOpen())) pageNote(tab.id, `Не отправлено: ${text}`, "err");
   await badge(ok ? "✓" : "!", tab.id, 4000, ok ? "#2e9d5b" : "#d14343");
-  return { ok, text, title };
+  return { ok, text, title, fatal };
 }
 
 chrome.commands.onCommand.addListener((cmd, tab) => {
@@ -267,7 +276,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       pageNote(
         tab.id,
         `Сохранено в «Собранные», но вкладка оставлена открытой: ${
-          res.unchecked ? "не успели проверить, нет ли в ней недописанного текста." : res.moved ? "пока собирали, она сменила страницу." : "в ней недописанный текст."
+          res.unchecked ? "не успели проверить, нет ли в ней недописанного текста." : res.moved ? "пока собирали, она сменила страницу." : res.stuck ? "страница просит подтвердить закрытие." : "в ней недописанный текст."
         }`,
         "err"
       );
@@ -384,6 +393,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       let base = sender.tab;
       if (!base && msg.windowId != null) [base] = await chrome.tabs.query({ active: true, windowId: msg.windowId });
       let index = base ? base.index + 1 : undefined;
+      const newWin = new Map(); // закрытое окно → открытое вместо него
       for (const it of msg.items) {
         if (!/^(https?|file|ftp):/i.test(it.url || "")) continue; // javascript:, chrome:// и т.п. не открываем
         // force — «Вернуть» после «Закрыть дубли»: открыть копию, хоть такая страница и открыта
@@ -397,13 +407,25 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         }
         try {
           const active = msg.items.length === 1 && !msg.restore; // «Вернуть» — фоном, как вкладка и была
-          // своё окно и место («Вернуть» после «Закрыть дубли»); окна уже нет — как обычно, рядом
-          let t = Number.isInteger(it.windowId)
-            ? await chrome.tabs.create({ url: it.url, active, windowId: it.windowId, index: Number.isInteger(it.index) && it.index >= 0 ? it.index : undefined }).catch(() => null)
-            : null;
+          // своё окно и место («Вернуть» после «Закрыть» и «Закрыть дубли»)
+          let t = null;
+          let fresh = false; // первая вкладка нового окна — она в нём активная, усыплять её нельзя
+          if (Number.isInteger(it.windowId)) {
+            const windowId = newWin.get(it.windowId) || it.windowId;
+            t = await chrome.tabs.create({ url: it.url, active, windowId, index: Number.isInteger(it.index) && it.index >= 0 ? it.index : undefined }).catch(() => null);
+            // окно закрылось вместе с последней вкладкой — открываем такое же заново; не вышло — рядом, как обычно
+            if (!t && !(await chrome.windows.get(windowId).catch(() => null))) {
+              const w = await chrome.windows.create({ url: it.url, focused: false }).catch(() => null);
+              if (w && w.tabs && w.tabs[0]) {
+                newWin.set(it.windowId, w.id);
+                t = w.tabs[0];
+                fresh = true;
+              }
+            }
+          }
           if (!t) t = await chrome.tabs.create({ url: it.url, active, windowId: base && base.windowId, index: index === undefined ? undefined : index++ });
           // все, кроме первой, — усыплёнными: загрузятся, когда вы на них перейдёте
-          const lazy = msg.lazy && msg.items.length > 1 && n >= 1;
+          const lazy = msg.lazy && msg.items.length > 1 && n >= 1 && !fresh;
           if (lazy) await chrome.storage.session.set({ [LAZY(t.id)]: true });
           if (it.scrollY > 0) {
             await rememberScroll(t.id, it.scrollY);
