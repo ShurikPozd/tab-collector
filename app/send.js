@@ -218,5 +218,6 @@ export function openSend(selected, done) {
   preview();
   hydrateIcons($("send-dlg"));
   $("send-dlg").showModal();
-  $("send-go").focus({ focusVisible: false });
+  $("send-go").focus({ focusVisible: false, preventScroll: true });
+  $("send-dlg").scrollTop = 0; // с начала, а не там, где закрыли в прошлый раз
 }

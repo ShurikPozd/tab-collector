@@ -19,6 +19,8 @@ import { askName, confirmDlg, esc } from "./ui.js";
 const EXT = chrome.runtime.getURL("");
 const PANEL = new URLSearchParams(location.search).has("panel"); // открыто в боковой панели
 const PAGE = 200;
+// адрес сайта переносится по точкам, а не посреди слова
+const dots = (s) => esc(s).replace(/\./g, ".<wbr>");
 const $ = (id) => document.getElementById(id);
 
 const st = {
@@ -135,7 +137,7 @@ function groupHead(g, visAll) {
   return `<div class="lg-head">
       <span class="chk lg-chk"><input type="checkbox" ${nSel && nSel === ids.length ? "checked" : ""} data-ind="${nSel > 0 && nSel < ids.length ? 1 : 0}" aria-label="Выбрать всю группу «${esc(title)}»" /><span class="box"></span></span>
       ${lead}
-      <span class="lg-name"><span class="lg-title">${esc(title)}</span>${sub ? `<span class="lg-sub">${esc(sub)}</span>` : ""}</span>
+      <span class="lg-name"><span class="lg-title">${dots(title)}</span>${sub ? `<span class="lg-sub">${esc(sub)}</span>` : ""}</span>
       <span class="lg-count">${nSel ? `${nSel} из ${count}` : nLinks(count)}</span>
       <button type="button" class="chev" aria-expanded="${!closed}" aria-label="${closed ? "Развернуть" : "Свернуть"} группу «${esc(title)}»">${icon("chevron", 20)}</button>
     </div>`;
@@ -509,7 +511,7 @@ function renderOpen() {
         <div class="g-head">
           <span class="chk g-chk"><input type="checkbox" ${pick.length && nSel === pick.length ? "checked" : ""} ${pick.length ? "" : "disabled"} data-ind="${nSel > 0 && nSel < pick.length ? 1 : 0}" aria-label="Выбрать все вкладки ${esc(site)}" /><span class="box"></span></span>
           <span class="fav">${favImg((tabs.find((t) => t.favIconUrl) || {}).favIconUrl, tabs[0].url)}</span>
-          <span class="g-name"><span class="g-title">${esc(hostLabel(site))}</span>${kindsText ? `<span class="g-kinds">${esc(kindsText)}</span>` : ""}</span>
+          <span class="g-name"><span class="g-title">${dots(hostLabel(site))}</span>${kindsText ? `<span class="g-kinds">${esc(kindsText)}</span>` : ""}</span>
           <span class="g-count">${nSel ? `${nSel} из ${pick.length}` : tabs.length}<span class="g-count-w"> ${nSel ? "" : plural(tabs.length, "вкладка", "вкладки", "вкладок")}</span></span>
           <button type="button" class="chev" aria-expanded="${isOpen}" aria-label="${isOpen ? "Свернуть" : "Показать"} вкладки ${esc(hostLabel(site))}">${icon("chevron", 20)}</button>
           ${isOpen ? "" : `<span class="g-list">${tabs
@@ -1236,9 +1238,11 @@ function placeMenu(anchor, at) {
   const r = at ? { left: at.x, top: at.y, bottom: at.y } : anchor.getBoundingClientRect();
   const gap = at ? 2 : 6;
   const w = menu.offsetWidth;
+  const h = menu.offsetHeight;
   menu.style.left = `${Math.max(16, Math.min(r.left, innerWidth - w - 16))}px`;
-  const below = r.bottom + gap;
-  menu.style.top = below + menu.offsetHeight > innerHeight - 16 ? `${Math.max(16, r.top - menu.offsetHeight - gap)}px` : `${below}px`;
+  // под кнопкой, иначе над ней; не помещается ни там, ни там — у края окна, но целиком на экране
+  const top = r.bottom + gap + h <= innerHeight - 16 ? r.bottom + gap : r.top - h - gap;
+  menu.style.top = `${Math.max(16, Math.min(top, innerHeight - h - 16))}px`;
   menu.querySelector("button").focus({ preventScroll: true });
 }
 
@@ -1304,7 +1308,7 @@ function bindLib() {
       menu.innerHTML =
         `<button type="button" data-site-pick="">${icon("list", 18)}<span>Все сайты</span></button><hr />` +
         st.siteList
-          .map((x) => `<button type="button" data-site-pick="${esc(x.site)}"><span class="fav">${favImg(x.sample.favicon, x.sample.url)}</span><span class="m-label">${esc(x.label)}</span><span class="m-count">${x.n}</span></button>`)
+          .map((x) => `<button type="button" data-site-pick="${esc(x.site)}"><span class="fav">${favImg(x.sample.favicon, x.sample.url)}</span><span class="m-label">${dots(x.label)}</span><span class="m-count">${x.n}</span></button>`)
           .join("");
       placeMenu(sb);
       return;
@@ -1563,9 +1567,29 @@ function bindLib() {
 function placeholder() {
   const q = $("q");
   const w = q.clientWidth;
+  const pen = (placeholder.pen ||= document.createElement("canvas").getContext("2d"));
+  pen.font = getComputedStyle(q).font;
+  const fits = (s) => pen.measureText(s).width * 1.03 <= w;
   const full = st.view === "open" ? "Поиск по открытым вкладкам" : "Поиск по названию, сайту, описанию";
   const mid = st.view === "open" ? "Поиск по вкладкам" : "Поиск по ссылкам";
-  q.placeholder = w > full.length * 9.5 ? full : w > mid.length * 9.5 ? mid : "Поиск";
+  q.placeholder = fits(full) ? full : fits(mid) ? mid : "Поиск";
+}
+
+// «Открытые / Собранные» в шапке: убираем лишнее по шагам, пока не поместятся на самом деле
+// (ширина подписей зависит от шрифта системы, масштаба и числа в счётчике)
+function fitViews() {
+  const v = document.querySelector(".views");
+  for (let n = 0; n <= 3; n++) {
+    v.dataset.fit = n;
+    if (v.scrollWidth <= v.clientWidth) break;
+  }
+}
+
+// сколько в полосе выше кнопок действий: на узком экране это уезжает под шапку (см. --bar-cut в app.css)
+function barCut(bar) {
+  const acts = [...bar.querySelectorAll(".bar-actions > button")].find((b) => b.offsetWidth && b.id !== "dups-btn"); // «Закрыть дубли» от выбора не зависит
+  if (!acts) return;
+  bar.style.setProperty("--bar-cut", `${Math.max(0, Math.round(acts.getBoundingClientRect().top - bar.getBoundingClientRect().top) - 10)}px`);
 }
 
 function render() {
@@ -1636,6 +1660,10 @@ async function init() {
   new ResizeObserver(() => document.documentElement.style.setProperty("--top-h", `${document.querySelector(".top").offsetHeight}px`)).observe(
     document.querySelector(".top")
   );
+  const fit = new ResizeObserver(fitViews);
+  document.querySelectorAll(".views, .views .badge").forEach((el) => fit.observe(el));
+  const cut = new ResizeObserver((list) => list.forEach((x) => barCut(x.target)));
+  document.querySelectorAll(".bar").forEach((el) => cut.observe(el));
   try {
     st.fromTab = (await chrome.storage.session.get("fromTab")).fromTab ?? null;
   } catch (e) {

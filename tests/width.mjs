@@ -1,0 +1,296 @@
+// Проверка вёрстки в настоящем Chrome без окна: панель и вкладка на разных ширинах и масштабах.
+//   npm run test:width                      — Chrome этого компьютера
+//   npm run test:width -- --ssh mac         — Chrome на другом компьютере (там свой шрифт): временная копия и профиль
+//   … --shots папка [--at panel360,tab756] [--scale 1,1.3] [--theme light] [--dir старая-копия]
+// Список пробный, секрета бота нет: ни в бота, ни в общий список ничего не уходит. Профиль пользователя не трогается.
+import { execFileSync, spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { makeItem } from "../core/store.js";
+
+const arg = (n, d = "") => (process.argv.includes(`--${n}`) ? process.argv[process.argv.indexOf(`--${n}`) + 1] : d);
+const ROOT = arg("dir") || join(dirname(fileURLToPath(import.meta.url)), "..");
+const SSH = arg("ssh");
+const SHOTS = arg("shots");
+const THEME = arg("theme", "dark");
+const PORT = Number(arg("port", "28795"));
+const VIEWS = { panel320: [320, 800], panel360: [360, 800], panel400: [400, 800], panel480: [480, 800], tab500: [500, 860], tab756: [756, 860], tab1100: [1100, 860], tab1512: [1512, 860] };
+const at = arg("at") ? arg("at").split(",") : Object.keys(VIEWS);
+const scales = arg("scale", "0.85,1,1.15,1.3,1.5").split(",").map(Number);
+const PARTS = ["app", "core", "icons", "background.js", "config.js", "manifest.json"]; // без local-config.js: в нём секрет
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ------------------------------------------------------------------ Chrome здесь или на другом компьютере
+const FLAGS = ["--headless=new", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", "--no-first-run", "--no-default-browser-check", "--mute-audio", "--disable-sync", "--use-mock-keychain", "--window-size=1512,949", "--force-device-scale-factor=2", `--host-resolver-rules=MAP *.test 127.0.0.1:${PORT}`];
+let base;
+let proc;
+let clean;
+if (SSH) {
+  const run = (cmd, opt = {}) => execFileSync("ssh", ["-o", "ConnectTimeout=10", SSH, cmd], { encoding: "utf8", ...opt }).trim();
+  base = run("mktemp -d /tmp/tc-width.XXXXXX");
+  if (!/^\/(private\/)?tmp\/tc-width\.\w+$/.test(base)) throw new Error(`странная папка: ${base}`);
+  clean = () => run(`rm -rf ${base}`);
+  run(`mkdir ${base}/ext && tar xf - -C ${base}/ext`, { input: execFileSync("tar", ["cf", "-", ...PARTS], { cwd: ROOT, maxBuffer: 1e8 }) });
+  const chrome = `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ${FLAGS.map((f) => `'${f}'`).join(" ")} --user-data-dir=${base}/prof about:blank`;
+  proc = spawn("ssh", ["-o", "ExitOnForwardFailure=yes", "-R", `${PORT}:127.0.0.1:${PORT}`, SSH, `exec ${chrome} 3<&0 4>&1 </dev/null >/dev/null 2>/dev/null`], { stdio: ["pipe", "pipe", "ignore"] });
+} else {
+  const bin = [process.env.CHROME, "C:/Program Files/Google/Chrome/Application/chrome.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome"].find((p) => p && existsSync(p));
+  if (!bin) {
+    console.log("Chrome не найден — проверка ширины пропущена");
+    process.exit(0);
+  }
+  base = mkdtempSync(join(tmpdir(), "tc-width-"));
+  clean = () => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  for (const p of PARTS) cpSync(join(ROOT, p), join(base, "ext", p), { recursive: true, filter: (f) => !f.endsWith("local-config.js") });
+  proc = spawn(bin, [...FLAGS, `--user-data-dir=${join(base, "prof")}`, "about:blank"], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
+}
+const [out, inp] = SSH ? [proc.stdin, proc.stdout] : [proc.stdio[3], proc.stdio[4]];
+let id = 0;
+let buf = Buffer.alloc(0);
+const wait = new Map();
+inp.on("data", (c) => {
+  buf = Buffer.concat([buf, c]);
+  for (let i; (i = buf.indexOf(0)) >= 0; ) {
+    const m = JSON.parse(buf.subarray(0, i).toString("utf8"));
+    buf = buf.subarray(i + 1);
+    const w = wait.get(m.id);
+    if (w) wait.delete(m.id), m.error ? w[1](new Error(JSON.stringify(m.error))) : w[0](m.result);
+  }
+});
+const send = (method, params = {}, sessionId) =>
+  new Promise((a, b) => {
+    wait.set(++id, [a, b]);
+    out.write(`${JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })}\0`);
+  });
+const ev = async (s, expression) => {
+  const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, s);
+  if (r.exceptionDetails) throw new Error((r.exceptionDetails.exception?.description || r.exceptionDetails.text).slice(0, 400));
+  return r.result.value;
+};
+const attach = async (targetId) => (await send("Target.attachToTarget", { targetId, flatten: true })).sessionId;
+
+// ------------------------------------------------------------------ пробные данные: длинные названия, большие числа
+const LONG = "Провожающая в последний путь Фрирен: очень длинное название, которое не помещается ни в одну строку даже на широком экране";
+const server = createServer((q, r) => {
+  const n = Number(/\d+/.exec(q.url)?.[0] || 0);
+  r.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+  r.end(`<title>${n % 3 ? `Страница ${n}` : `${LONG} ${n}`}</title><h1>${n}`);
+}).listen(PORT, "127.0.0.1");
+const HOSTS = ["shiki", "ochen-dlinnyy-poddomen.i-esche-odin.primer-sayta", "docs"];
+const now = Date.now();
+const items = Array.from({ length: 160 }, (_, i) => {
+  const url = i % 4 === 0 ? `https://shikimori.one/animes/${5000 + i}` : i % 4 === 1 ? `https://www.youtube.com/watch?v=abcdefgh${String(i).padStart(3, "0")}` : `https://${i % 8 === 2 ? "ochen-dlinnyy-poddomen.i-esche-odin.primer-sayta.example.com" : `site${i % 23}.example.com`}/statya/${i}`;
+  const it = makeItem({ url, title: i % 5 ? `Запись ${i}` : `${LONG} ${i}` }, { description: i % 3 ? "Короткое описание." : `${LONG}. ${LONG}.` }, now - i * 3600e3, now - Math.floor(i / 30) * 864e5);
+  return { ...it, image: "", enrich: "done", meta: i % 4 ? "" : "2023 · TV Сериал · 28 эпизодов · ★ 9.1", folder: i % 6 ? null : `f${i % 5}`, mark: ["want", "doing", "done", null, null][i % 5], sentAt: i % 7 ? null : now, sentCategory: i % 7 ? "" : "Аниме и всё, что с ним связано" };
+});
+const folders = ["Посмотреть зимой, когда будет время и настроение для этого", "Работа", "Рецепты", "Оченьдлинноеназваниебезпробеловвообщеникаких", "Кино"].map((name, i) => ({ id: `f${i}`, name }));
+
+// ------------------------------------------------------------------ что проверяем (выполняется на странице)
+function audit() {
+  const bad = new Set();
+  const name = (e) => `${e.id ? `#${e.id}` : e.className && typeof e.className === "string" ? `.${e.className.trim().split(/\s+/).join(".")}` : e.tagName.toLowerCase()} «${(e.innerText || e.value || e.title || "").trim().replace(/\s+/g, " ").slice(0, 40)}»`;
+  const W = innerWidth;
+  const H = innerHeight;
+  if (document.scrollingElement.scrollWidth > W + 1) bad.add(`страница шире окна на ${document.scrollingElement.scrollWidth - W}px`);
+  const dlg = [...document.querySelectorAll("dialog[open]")].pop();
+  const root = dlg || document.body;
+  const seen = (e) => {
+    const r = e.getBoundingClientRect();
+    return r.width > 2 && r.height > 2 && e.checkVisibility({ visibilityProperty: true });
+  };
+  const cs = (e) => getComputedStyle(e);
+  const all = [...root.querySelectorAll("*")].filter((e) => !(e instanceof SVGElement) && seen(e));
+  const CTRL = "button, a, input:not([type=checkbox]):not([type=radio]), label.mode, .box, .badge, .tag, .g-count, .lg-count";
+  const cuts = (e) => {
+    // ближайший предок, который обрезает по ширине
+    for (let p = e.parentElement; p && p !== document.documentElement; p = p.parentElement) if (cs(p).overflowX !== "visible") return p;
+    return null;
+  };
+  for (const e of all) {
+    const r = e.getBoundingClientRect();
+    const own = [...e.childNodes].filter((n) => n.nodeType === 3 && n.data.trim());
+    if (!own.length && !e.matches(CTRL)) continue;
+    const box = cuts(e);
+    const b = box && box !== document.body ? box.getBoundingClientRect() : { left: 0, right: W };
+    if (r.right > b.right + 1 || r.left < b.left - 1) bad.add(`за край на ${Math.round(Math.max(r.right - b.right, b.left - r.left))}px: ${name(e)}`);
+    const ctl = !e.matches(".n-count") && e.closest("button, .tag, .badge, h2, h3, .seg, .g-count, .lg-count, .empty-title");
+    for (const n of own) {
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      const t = range.getBoundingClientRect();
+      const ell = cs(e).textOverflow === "ellipsis" || cs(e).webkitLineClamp !== "none";
+      if (ctl && !ell && t.width) {
+        const c = ctl.getBoundingClientRect();
+        if (t.right > c.right + 1 || t.left < c.left - 1 || t.bottom > c.bottom + 2 || t.top < c.top - 2) bad.add(`текст вылез из ${name(ctl)}`);
+      }
+      // подпись кнопки с многоточием: не помещается то, что писали мы (названия папок и сайтов — могут)
+      if (ell && e.scrollWidth > e.clientWidth + 1 && e.closest(".menu [data-tm], .menu [data-mark], .menu [data-group-pick], .menu [data-mark-filter]")) bad.add(`подпись обрезана: ${name(e)}`);
+      // обычное слово разорвано по буквам
+      for (const m of n.data.matchAll(/[^\s\-–—/.…·]+/g)) {
+        if (m[0].length < 2 || m[0].length > 15 || /https?:/.test(n.data)) continue;
+        range.setStart(n, m.index);
+        range.setEnd(n, m.index + m[0].length);
+        const tops = new Set([...range.getClientRects()].filter((x) => x.width > 0.5).map((x) => Math.round(x.top)));
+        // шире половины окна и всё равно не поместилось — тут уже ничего не сделать
+        const whole = [...range.getClientRects()].reduce((s, x) => s + x.width, 0);
+        if (tops.size > 1 && (whole < e.clientWidth || e.clientWidth < W * 0.4)) bad.add(`слово разорвано «${m[0]}»: ${name(e)}`);
+      }
+    }
+    if (e.matches("input") && e.placeholder && !e.value) {
+      const s = document.createElement("span");
+      s.textContent = e.placeholder;
+      s.style.cssText = `position:fixed;visibility:hidden;white-space:nowrap;padding:0;font:${cs(e).font};letter-spacing:${cs(e).letterSpacing}`;
+      e.parentElement.append(s);
+      const w = s.getBoundingClientRect().width;
+      s.remove();
+      if (w > e.clientWidth - parseFloat(cs(e).paddingLeft) - parseFloat(cs(e).paddingRight) + 0.5) bad.add(`подсказка обрезана: ${e.id}`);
+    }
+    if (e.matches(".icon-btn") && r.width < r.height - 1) bad.add(`кнопка сплюснута: ${name(e)}`);
+    if (e.matches("button, input") && Math.min(r.width, r.height) < 24) bad.add(`слишком мелко ${Math.round(r.width)}×${Math.round(r.height)}: ${name(e)}`);
+  }
+  // соседи не должны накрывать друг друга
+  for (const box of root.querySelectorAll(".top, .bar, .side-nav, .dlg-body, .menu, .g-head, .row, .card, .lg-head, .toast, .empty")) {
+    if (!seen(box)) continue;
+    const xs = [...box.querySelectorAll(`${CTRL}, .summary, .label, .v-label, h2, h3, p, .field-label, .g-name, .lg-name, .r-text, .m-label, .m-count, .n-count, .c-kicker, .c-title, .c-meta, .c-foot`)].filter(seen).map((e) => [e, e.getBoundingClientRect()]);
+    for (let i = 0; i < xs.length; i++)
+      for (let j = i + 1; j < xs.length; j++) {
+        const [a, p] = xs[i];
+        const [b, q] = xs[j];
+        if (a.contains(b) || b.contains(a) || (box.matches(".side-nav") && (a.matches(".n-count") || b.matches(".n-count")))) continue;
+        if (a.closest(".dlg-head, .dlg-foot") !== b.closest(".dlg-head, .dlg-foot")) continue; // прилипшие края окна: под ними содержимое проезжает
+        if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 2) bad.add(`накрывают друг друга: ${name(a)} и ${name(b)}`);
+      }
+  }
+  // значок сайта на карточке не заходит под её кнопки
+  for (const i of root.querySelectorAll(".card .thumb img.favimg")) {
+    const p = i.getBoundingClientRect();
+    if (seen(i) && [...i.closest(".card").querySelectorAll("button")].filter((x) => seen(x) && cs(x.parentElement).opacity !== "0" && cs(x).opacity !== "0").some((x) => {
+      const q = x.getBoundingClientRect();
+      return Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 2;
+    })) bad.add("значок сайта под кнопками карточки");
+  }
+  for (const e of [...document.querySelectorAll(".menu:not([hidden]), .toast:not([hidden])"), ...(dlg ? [dlg] : [])]) {
+    const r = e.getBoundingClientRect();
+    if (r.left < 0 || r.top < 0 || r.right > W + 0.5 || r.bottom > H + 0.5) bad.add(`не помещается в окно: ${name(e)} ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`);
+    if (e.scrollWidth > e.clientWidth + 1) bad.add(`прокрутка вбок внутри: ${name(e)}`);
+  }
+  // при прокрутке прилипшие шапка и полоса действий оставляют место списку
+  if (scrollY > 700 && !dlg) {
+    const stuck = Math.max(...[...document.querySelectorAll(".top, .bar")].filter(seen).map((e) => e.getBoundingClientRect().bottom), 0);
+    const acts = [...document.querySelectorAll(".bar-actions")].find(seen);
+    if (acts && acts.querySelector(".primary:not(:disabled)") && acts.getBoundingClientRect().bottom < 1) bad.add("при прокрутке пропали кнопки для выбранного");
+    if (stuck > H * 0.45) bad.add(`прилипшие шапка и кнопки занимают ${Math.round((stuck / H) * 100)}% высоты`);
+  }
+  return [...bad];
+}
+
+const HELP = `
+  window.$ = (s) => document.querySelector(s);
+  window.nap = (ms = 35) => new Promise((r) => setTimeout(r, ms));
+  window.view = async (v, layout) => { $('#tab-' + v).click(); await nap(); $('[data-for="' + (v === "open" ? "open" : "lib") + '"][data-layout="' + layout + '"]').click(); await nap(); scrollTo(0, 0); };
+  window.pick = async (on) => { const a = $('#view-library:not([hidden])') ? $('#lib-all') : $('#open-all'); if (a.checked || a.indeterminate) { a.click(); await nap(20); if (a.checked) a.click(); } if (on) a.click(); await nap(); };
+  window.ctx = (e) => { const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.right - 30, clientY: r.top + 12 })); };
+  window.shut = async () => { document.querySelectorAll("dialog[open]").forEach((d) => d.close()); document.body.click(); $("#toast").hidden = true; await nap(20); };
+`;
+// [название, что сделать на странице]
+const STATES = [
+  ["open-tiles", `await view("open", "tiles"); await pick(false)`],
+  ["open-tiles-menu", `ctx($(".g-head"))`],
+  ["open-tiles-group", `const g = $(".group:not(.open) .chev"); if (g) g.click(); await nap(); await pick(true)`],
+  ["open-list", `await view("open", "list")`],
+  ["open-list-menu", `await pick(false); const r = [...document.querySelectorAll(".row:not(.off)")].pop(); r.scrollIntoView({ block: "center" }); await nap(150); ctx(r)`],
+  ["open-toast", `const m = await import("./app.js"); m.toast("Закрыто: 12 вкладок (оставлены открытыми: с недописанным текстом — 3, закреплённые — 2)", () => {}, { stay: true })`],
+  ["open-none", `const q = $("#q"); q.value = "йцукен"; q.dispatchEvent(new Event("input", { bubbles: true })); await nap(300)`],
+  ["lib-tiles", `const q = $("#q"); q.value = ""; q.dispatchEvent(new Event("input", { bubbles: true })); await nap(300); $("#tab-library").click(); await nap(); $(".side-nav .nav-main").click(); await view("library", "tiles"); await pick(false)`],
+  ["lib-tiles-sel", `await pick(true)`],
+  ["lib-scrolled", `scrollTo(0, 1500); await nap()`],
+  ["lib-menu-group", `$("#group-btn").click()`],
+  ["lib-menu-mark", `$("#mark-btn").click()`],
+  ["lib-menu-folder", `$("#folder-btn").click()`],
+  ["lib-menu-card", `const b = document.querySelectorAll('.card [data-act="mark"]')[1]; b.scrollIntoView({ block: "center" }); await nap(); b.click()`],
+  ["lib-menu-marks", `const b = $(".nav-marks-btn"); if (b.offsetWidth) b.click()`],
+  ["lib-menu-folders", `const b = $(".nav-folders-btn"); if (b.offsetWidth) b.click()`],
+  ["lib-menu-sites", `const b = $(".nav-sites-btn"); if (b.offsetWidth) b.click()`],
+  ["lib-list", `scrollTo(0, 0); await view("library", "list")`],
+  ["lib-folder", `const b = $(".nav-folders-btn"); if (b.offsetWidth) { b.click(); await nap(); $('[data-folder-pick="f0"]').click(); } else $(".nav-folder").click(); await nap(); await pick(true)`],
+  ["dlg-name", `$("#folder-rename").click()`],
+  ["dlg-confirm", `import("./ui.js").then((u) => u.confirmDlg("Удалить папку «Посмотреть зимой, когда будет время и настроение для этого»?", "Ссылки из неё останутся в списке. Папка исчезнет и на других компьютерах.", "Удалить папку"))`],
+  ["dlg-send", `$("#send-btn").click()`],
+  ["dlg-send-list", `$("#send-btn").click(); await nap(); $('[name="mode"][value="list"]').click()`],
+  ["settings", `$("#settings-btn").click()`],
+  ["settings-err", `const { syncMeta: m = {} } = await chrome.storage.local.get("syncMeta"); await chrome.storage.local.set({ syncMeta: { ...m, at: 1766400000000, err: "бот пока не умеет хранить общий список" } }); const { settings: s } = await chrome.storage.local.get("settings"); await chrome.storage.local.set({ settings: { ...s, token: "" } }); $("#settings-btn").click(); await nap(150); $("#sync-status").textContent = "Последний обмен: 22 сентября в 17:24. Сейчас не получилось: бот пока не умеет хранить общий список. Повторю сам."; $("#backup-save").scrollIntoView({ block: "end" })`],
+];
+
+let failed = 0;
+let checks = 0;
+const guard = setTimeout(() => (console.log("слишком долго"), finish(2)), Number(arg("limit", "170")) * 1000);
+let over = false;
+async function finish(code) {
+  if (over) return;
+  over = true;
+  clearTimeout(guard);
+  await Promise.race([send("Browser.close").catch(() => {}), sleep(1500)]);
+  proc.kill();
+  server.close();
+  await sleep(300);
+  try {
+    clean();
+  } catch (e) {
+    console.log(`временная папка осталась: ${base}`);
+  }
+  process.exit(code);
+}
+
+try {
+  const { id: ext } = await send("Extensions.loadUnpacked", { path: SSH ? `${base}/ext` : join(base, "ext") });
+  let sw;
+  for (let i = 0; i < 40 && !sw; i++) await sleep(150), (sw = (await send("Target.getTargets")).targetInfos.find((t) => t.type === "service_worker" && t.url.includes(ext)));
+  const W = await attach(sw.targetId);
+  for (let i = 0; i < 40 && !(await ev(W, `typeof chrome === "object" && !!chrome.storage && !!chrome.tabs`)); i++) await sleep(150);
+  const seed = { folders, order: items.map((x) => x.id), settings: { autoBackup: false, keysVersion: 99, sync: false }, ...Object.fromEntries(items.map((x) => [`it:${x.id}`, x])) };
+  // под замком хранилища: иначе установка расширения, начатая раньше, могла записать поверх пустой список
+  await ev(W, `navigator.locks.request("tc-store", () => chrome.storage.local.set(${JSON.stringify(seed)})).then(() => 1)`);
+  const urls = Array.from({ length: 14 }, (_, i) => `http://${HOSTS[i % 3]}.test/${i === 13 ? 1 : i}`);
+  await ev(W, `Promise.all(${JSON.stringify(urls)}.map((url, i) => chrome.tabs.create({ url, active: false, pinned: i === 12 }))).then(() => 1)`);
+  await sleep(1200);
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+  const found = new Map(); // что сломано → где
+  for (const kind of ["panel", "tab"]) {
+    const list = at.filter((v) => v.startsWith(kind));
+    if (!list.length) continue;
+    const { targetId } = await send("Target.createTarget", { url: `chrome-extension://${ext}/app/app.html${kind === "panel" ? "?panel" : ""}` });
+    const S = await attach(targetId);
+    await sleep(1200);
+    await ev(S, HELP);
+    for (const v of list) {
+      await send("Emulation.setDeviceMetricsOverride", { width: VIEWS[v][0], height: VIEWS[v][1], deviceScaleFactor: SSH ? 2 : 1, mobile: false }, S);
+      for (const z of scales) {
+        // окно настроек при открытии применяет сохранённое — поэтому и в хранилище тоже
+        await ev(S, `chrome.storage.local.get("settings").then(({ settings }) => chrome.storage.local.set({ settings: { ...settings, scalePanel: ${z}, scaleTab: ${z}, theme: ${JSON.stringify(THEME)} } })).then(() => import("./settings.js")).then((m) => { m.applyTheme(${JSON.stringify(THEME)}); m.applyScale(${z}); return nap(120); })`);
+        for (const [state, act] of STATES) {
+          const bad = await ev(S, `(async () => { await shut(); ${act}; await nap(60); return (${audit})(); })()`).catch((e) => [`не открылось: ${e.message}`]);
+          checks++;
+          for (const b of bad) {
+            // одно и то же у десятка похожих записей — одна поломка
+            const key = b.replace(/\d+/g, "N");
+            const f = found.get(key) || { b, where: new Set() };
+            found.set(key, f);
+            f.where.add(`${v}×${z}/${state}`);
+          }
+          if (SHOTS) writeFileSync(join(SHOTS, `${v}-${z}-${state}.png`), Buffer.from((await send("Page.captureScreenshot", { format: "png" }, S)).data, "base64"));
+        }
+      }
+    }
+    await send("Target.closeTarget", { targetId });
+  }
+  for (const { b, where } of found.values()) console.log(`FAIL ${b}\n     ${where.size} раз: ${[...where].slice(0, 4).join(", ")}${where.size > 4 ? "…" : ""}`);
+  failed = found.size;
+  console.log(`${checks} экранов, поломок: ${failed} (${SSH ? `Chrome на ${SSH}` : "Chrome здесь"})`);
+} catch (e) {
+  console.log(`FAIL проверка ширины не прошла: ${e.stack}`);
+  failed = 1;
+}
+await finish(failed ? 1 : 0);

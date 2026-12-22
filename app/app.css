@@ -30,7 +30,7 @@
   --r-l: 16px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --t-fast: 0.14s;
-  --side: 290px;
+  --side: 19.3rem;
   --gap: 20px;
   --pad: 28px;
   --top-h: 84px;
@@ -87,14 +87,20 @@
 
 @media (min-width: 1800px) {
   :root {
-    --side: 330px;
+    --side: 20rem;
     --gap: 24px;
     --pad: 36px;
   }
 }
 
-@media (max-width: 700px) {
-  :root {
+/* Пороги раскладки — в em от размера шрифта страницы (15px × «Масштаб»), а не в px окна:
+   при 130 % в той же панели места на треть меньше, и раскладка должна стать уже. */
+body {
+  container: page / inline-size;
+}
+
+@container page (max-width: 46.7em) {
+  body > * {
     --gap: 12px;
     --pad: 16px;
   }
@@ -235,6 +241,7 @@ svg {
 
 .search {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 12px;
   height: var(--h-top);
@@ -265,6 +272,11 @@ svg {
   padding: 0;
 }
 
+/* в пустом поле Chrome держит место под крестик «очистить» — из-за него обрезалась подсказка */
+.search input:placeholder-shown::-webkit-search-cancel-button {
+  display: none;
+}
+
 .search input::placeholder {
   color: var(--muted);
 }
@@ -286,6 +298,7 @@ svg {
 }
 
 .icon-btn {
+  flex: none; /* рядом с длинным заголовком круг не сплющивается */
   display: grid;
   place-items: center;
   width: 2.9rem;
@@ -436,13 +449,15 @@ button.spin svg {
 
 .seg-wide {
   display: flex;
+  flex-wrap: wrap;
+  border-radius: calc(var(--h-btn) / 2);
 }
 
-/* кнопки делят ширину поровну и умеют сжиматься: в узкой панели ничего не вылезает за край,
-   длинная подпись («Как в системе») переносится на вторую строку */
+/* кнопки делят ширину поровну; длинная подпись («Без описания») переносится на вторую строку,
+   а если не хватает и так — на новую строку уходит кнопка: слово из неё не вылезает */
 .seg-wide button {
   flex: 1 1 0;
-  min-width: 0;
+  min-width: min-content;
   height: auto;
   min-height: calc(var(--h-btn) - 8px);
   padding: 4px 6px;
@@ -541,11 +556,14 @@ input:disabled + .box {
 
 .folder-tools {
   display: inline-flex;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
 .link-btn {
-  padding: 0;
+  /* попасть легче: выше сама кнопка, строка — нет */
+  margin: -6px 0;
+  padding: 6px 0;
   border: 0;
   background: none;
   color: var(--accent-ink);
@@ -882,12 +900,15 @@ input:disabled + .box {
   height: 1rem;
 }
 
+/* длинное — в две строки, а не обрывком */
 .menu .m-label {
   flex: 1;
   min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .menu .m-count {
@@ -908,7 +929,7 @@ input:disabled + .box {
 
 /* колонка списка не вмещает всё в одну строку: действия — отдельной строкой во всю ширину,
    поровну, без пустоты слева */
-@container (max-width: 1080px) {
+@container (max-width: 72em) {
   .lib-main .bar-actions {
     width: 100%;
     margin-left: 0;
@@ -1039,6 +1060,7 @@ input:disabled + .box {
   margin-top: 4px;
   color: var(--muted);
   font-size: 0.85rem;
+  overflow-wrap: anywhere; /* папка с названием без пробелов не раздвигает страницу */
 }
 
 .c-sent {
@@ -1242,8 +1264,9 @@ mark {
 .menu {
   position: fixed;
   z-index: 30;
-  min-width: 15rem;
-  max-width: min(22rem, calc(100vw - 32px));
+  width: max-content; /* по содержимому, а не по месту справа от точки, где меню открыли */
+  min-width: min(15rem, 100vw - 32px);
+  max-width: min(22rem, 100vw - 32px);
   max-height: 60vh;
   overflow-y: auto;
   padding: 6px;
@@ -1309,10 +1332,24 @@ mark {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  padding: 24px;
+  --dlg-pad: 24px;
+  padding: var(--dlg-pad);
+}
+
+/* окно выше экрана прокручивается: заголовок с крестиком и кнопки внизу остаются на виду */
+.dlg-head,
+.dlg-foot {
+  position: sticky;
+  z-index: 2;
+  margin: 0 calc(-1 * var(--dlg-pad));
+  padding: 12px var(--dlg-pad);
+  background: var(--bg-2);
 }
 
 .dlg-head {
+  top: 0;
+  margin-top: -12px;
+  margin-bottom: -12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1331,7 +1368,11 @@ mark {
 }
 
 .dlg-foot {
+  bottom: 0;
+  margin-top: -12px;
+  margin-bottom: -12px;
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 10px;
 }
@@ -1504,7 +1545,7 @@ mark {
   gap: 16px;
   max-width: calc(100vw - 32px);
   padding: 12px 14px 12px 20px;
-  border-radius: 999px;
+  border-radius: 1.75rem; /* в одну строку — «таблетка», в несколько — текст не вылезает из углов */
   background: var(--fg);
   color: var(--bg);
   box-shadow: var(--shadow);
@@ -1516,6 +1557,7 @@ mark {
 }
 
 .toast button {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1530,13 +1572,13 @@ mark {
 }
 
 /* ---------------------------------------------------------------- адаптивность */
-@media (max-width: 1100px) {
+@container page (max-width: 73.4em) {
   .brand-name {
     display: none;
   }
 }
 
-@media (max-width: 900px) {
+@container page (max-width: 60em) {
   .lib {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1572,6 +1614,7 @@ mark {
   }
   .nav-item {
     width: auto;
+    max-width: 100%;
     flex: none;
     min-height: 2.5rem;
   }
@@ -1583,7 +1626,8 @@ mark {
   }
 }
 
-@media (max-width: 700px) {
+/* поиску рядом с разделами и кнопками уже тесно — он на второй строке */
+@container page (max-width: 60em) {
   .top {
     grid-template-columns: minmax(0, 1fr) auto;
     padding-top: 12px;
@@ -1594,6 +1638,7 @@ mark {
   }
   .views {
     justify-self: start;
+    max-width: 100%;
   }
   .search {
     grid-column: 1 / -1;
@@ -1602,6 +1647,9 @@ mark {
   .hint {
     display: none;
   }
+}
+
+@container page (max-width: 46.7em) {
   .bar-actions {
     margin-left: 0;
     width: 100%;
@@ -1625,15 +1673,42 @@ mark {
   }
 }
 
-@media (max-width: 460px) {
+@container page (max-width: 40em) {
   .views button {
-    padding: 0 12px;
     gap: 6px;
   }
-  /* четыре действия в списке — сеткой 2×2, с подписями */
-  .lib .bar-actions {
+  /* действия — сеткой по два, главное — во всю ширину: ни одна кнопка не остаётся на полстроки */
+  .bar .bar-actions {
     display: grid;
     grid-template-columns: 1fr 1fr;
+  }
+  .bar .bar-actions button {
+    min-width: 0;
+  }
+  .bar-actions .primary,
+  #dups-btn {
+    grid-column: 1 / -1;
+  }
+  .lib .bar .bar-actions {
+    grid-template-columns: 1fr 1fr 1fr;
+  }
+  .lib .bar-actions .primary {
+    grid-column: span 2;
+  }
+  /* при прокрутке остаются только действия (остальное уезжает под шапку), а пока ничего не выбрано —
+     не остаётся ничего: иначе в панели полоса занимала больше половины высоты.
+     --bar-cut считает app.js: сколько в полосе выше кнопок */
+  .top {
+    background: var(--bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .bar {
+    top: calc(var(--top-h) - var(--bar-cut, 0px));
+    padding-bottom: 12px;
+  }
+  .bar:not(:has(.primary:not(:disabled))) {
+    position: static;
   }
 }
 
@@ -1645,7 +1720,7 @@ mark {
   container-type: inline-size;
 }
 
-@container (min-width: 1150px) {
+@container (min-width: 76.7em) {
   .groups:not(.tiles) {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 28rem), 1fr));
@@ -1676,7 +1751,7 @@ mark {
   }
 }
 
-@container (min-width: 1100px) {
+@container (min-width: 73.4em) {
   .cards:not(.tiles):not(.grouped),
   .cards.grouped:not(.tiles) .lg-cards {
     display: grid;
@@ -1692,33 +1767,37 @@ mark {
 
 .in-panel .top {
   /* узко: разделы — первой строкой во всю ширину, поиск и кнопки — второй */
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    "views views"
-    "search btns";
+  display: flex;
+  flex-wrap: wrap;
   padding: 12px 16px;
   gap: 10px;
 }
 
 .in-panel .views {
-  grid-area: views;
-  justify-self: stretch;
-  /* разделы подстраиваются под свою ширину (узкая панель, крупный масштаб) */
-  container-type: inline-size;
+  flex: 1 0 100%;
+  max-width: 100%;
 }
 
 .in-panel .views button {
-  flex: 1;
+  flex: 1 1 auto;
   justify-content: center;
   padding: 0 10px;
 }
 
+/* поиск не ужимается до обрывка: не хватает места рядом с кнопками — уходит на свою строку,
+   а кнопки растягиваются на всю ширину */
 .in-panel .search {
-  grid-area: search;
+  flex: 1000 1 calc(52px + 4em);
+  gap: 8px;
+  padding: 0 12px 0 14px;
 }
 
 .in-panel .top-btns {
-  grid-area: btns;
+  flex: 1 0 auto;
+}
+
+.in-panel .top-btns .icon-btn {
+  flex: 1 0 var(--h-top);
 }
 
 .in-panel .hint {
@@ -1963,6 +2042,7 @@ mark {
   position: relative;
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 0;
   padding: 0;
   overflow: hidden;
@@ -2032,7 +2112,7 @@ mark {
 }
 
 /* на узком экране миниатюра в списке скрыта — в плитках она главная */
-@media (max-width: 700px) {
+@container page (max-width: 46.7em) {
   .cards.tiles .card .thumb {
     display: grid;
   }
@@ -2042,45 +2122,172 @@ mark {
 }
 
 /* узкая вкладка (телефонная ширина) — шапка как в боковой панели */
-@media (max-width: 480px) {
+@container page (max-width: 43em) {
   .top {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "views views"
-      "search btns";
+    display: flex;
+    flex-wrap: wrap;
     gap: 10px;
   }
   .views {
-    grid-area: views;
-    justify-self: stretch;
-    container-type: inline-size;
+    flex: 1 0 100%;
+    max-width: 100%;
   }
   .views button {
-    flex: 1;
+    flex: 1 1 auto;
     justify-content: center;
     padding: 0 10px;
   }
   .search {
-    grid-area: search;
+    flex: 1000 1 calc(52px + 4em);
+    gap: 8px;
+    padding: 0 12px 0 14px;
   }
   .top-btns {
-    grid-area: btns;
+    flex: 1 0 auto;
   }
-  /* название сайта и типы — переносом, а не многоточием */
+  .top-btns .icon-btn {
+    flex: 1 0 var(--h-top);
+  }
+}
+
+/* узко: сайт — название во всю ширину (переносом, а не многоточием), число вкладок — под ним */
+@container page (max-width: 40em) {
   .g-title,
   .g-kinds {
     white-space: normal;
     overflow-wrap: anywhere;
   }
+  .groups:not(.tiles) .g-head,
+  .tiles .group.open > .g-head {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "chk fav name chev"
+      "chk fav count chev";
+    gap: 4px 12px;
+    padding: 12px 12px 12px 14px;
+  }
+  .groups:not(.tiles) .g-head > *,
+  .tiles .group.open > .g-head > * {
+    grid-area: name;
+  }
+  .groups:not(.tiles) .g-head > .g-chk,
+  .tiles .group.open > .g-head > .g-chk {
+    grid-area: chk;
+  }
+  .groups:not(.tiles) .g-head > .fav,
+  .tiles .group.open > .g-head > .fav {
+    grid-area: fav;
+  }
+  .groups:not(.tiles) .g-head > .chev,
+  .tiles .group.open > .g-head > .chev {
+    grid-area: chev;
+  }
+  .groups:not(.tiles) .g-head > .g-count,
+  .tiles .group.open > .g-head > .g-count {
+    grid-area: count;
+    justify-self: start;
+    padding: 0;
+    background: none;
+    color: var(--muted);
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+  .groups:not(.tiles) .g-count-w,
+  .tiles .group.open .g-count-w {
+    display: inline;
+  }
+  .row:not(.tiles .row) {
+    gap: 10px;
+    padding: 10px 12px 10px 14px;
+  }
+  .row .r-title {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
-/* очень узко (панель ~300 px): окно настроек — с полями поуже, чтобы подписи поместились */
-@media (max-width: 400px) {
+/* панель: действия над выбранным — без значков, по три в ряд (две строки вместо трёх);
+   значок сайта в строке вкладки повторяет заголовок группы — место отдаём названию */
+@container page (max-width: 30em) {
+  .bar-actions button {
+    padding: 0 6px;
+  }
+  .lib .bar-actions button [data-icon] {
+    display: none;
+  }
+}
+
+@container page (max-width: 26.7em) {
+  .row:not(.tiles .row) {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+  }
+  .row:not(.tiles .row) > .fav {
+    display: none;
+  }
+}
+
+/* очень узко (панель ~300 px): окна — с полями поуже, чтобы подписи поместились */
+@container page (max-width: 26.7em) {
   .dlg-body {
-    padding: 18px;
+    --dlg-pad: 18px;
+  }
+  .dlg-foot button {
+    flex: 1 1 auto;
+  }
+  /* подпись не влезает и так — переносится на вторую строку, а не уходит за край окна */
+  .set-row > button {
+    min-width: 0;
+    height: auto;
+    min-height: var(--h-btn);
+    padding: 6px 12px;
+    white-space: normal;
+  }
+  .seg-wide {
+    gap: 2px;
+  }
+  /* длинное уведомление: «Вернуть» — под текстом, а не сбоку от узкого столбика */
+  .toast {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px 16px;
+  }
+  .toast > span {
+    flex: 1 1 auto;
   }
   .seg-wide button {
-    padding: 4px 4px;
+    padding: 4px 3px;
+    font-size: 0.9rem;
+  }
+}
+
+/* уже некуда (панель и крупный масштаб): шапка уезжает вместе со списком, у кнопок действий — только слова */
+@container page (max-width: 19em) {
+  .top {
+    position: static;
+  }
+  .bar {
+    --top-h: 0px;
+  }
+  .bar-actions button [data-icon],
+  .groups .g-head > .fav,
+  .lg-head > .lg-ico {
+    display: none;
+  }
+  .row:not(.tiles .row) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .row:not(.tiles .row) > .tags,
+  .row:not(.tiles .row) > .r-acts {
+    grid-column: 2;
+  }
+  .lib .bar .bar-actions {
+    grid-template-columns: 1fr 1fr;
+  }
+  .lib .bar-actions .primary {
+    grid-column: 1 / -1;
   }
 }
 
@@ -2092,7 +2299,7 @@ mark {
 /* ---------------------------------------------------------------- телефон и узкая панель: значки-кружки
    Разделы — одной строкой круглых значков с числом (подпись — при наведении и рядом со
    счётчиком ссылок); «Плитки / Список» — тоже значками. */
-@media (max-width: 600px) {
+@container page (max-width: 40em) {
   .side {
     padding: 6px;
   }
@@ -2152,16 +2359,27 @@ mark {
     color: var(--fg);
     font-weight: 600;
   }
-  .layout-seg button {
-    padding: 0 12px;
+  .bar .layout-seg button {
+    padding: 0 10px;
   }
   /* строка «☐ Выбрать все · Все ссылки · 5 ссылок … [плитки|список]» — без пустоты справа */
   .bar .check-all {
     order: 1;
   }
-  .bar .layout-seg {
+  .bar > .layout-seg,
+  .bar .view-tools {
     order: 2;
     margin-left: auto;
+  }
+  .view-tools {
+    gap: 8px;
+  }
+  /* «Все окна / Это окно» — до конца строки, без пустоты справа */
+  .bar > .seg:not(.layout-seg) {
+    flex: 1 1 auto;
+  }
+  .bar > .seg:not(.layout-seg) button {
+    flex: 1 1 auto;
   }
   /* «Все ссылки · 5 ссылок» — своей строкой, а не узкой колонкой */
   .bar .summary {
@@ -2188,7 +2406,7 @@ mark {
 }
 
 /* окно настроек на узком экране: тема — значками-кружками */
-@media (max-width: 480px) {
+@container page (max-width: 32em) {
   [data-theme-set] .label {
     position: absolute;
     width: 1px;
@@ -2215,6 +2433,36 @@ mark {
 /* снимка не оказалось — миниатюра с иконкой сайта (подставляется в fillShots) */
 .cards.tiles .card > .thumb.no-shot {
   aspect-ratio: 3 / 1;
+}
+
+/* кнопки карточки видны всегда (не при наведении) — значок сайта стоит рядом с флажком, а не под ними */
+@container page (max-width: 60em) {
+  .cards.tiles .card > .thumb:not(.poster):not(.shot) {
+    place-items: center start;
+    padding-left: calc(1.4rem + 36px);
+  }
+  .cards.tiles .card > .thumb:not(.poster):not(.shot) img.favimg {
+    width: 2.4rem;
+    height: 2.4rem;
+  }
+}
+
+/* очень узко: заголовок окна и «×» — меньше; на карточке трём кнопкам и флажку едва хватает места —
+   значок сайта уступает (сайт подписан ниже) */
+@container page (max-width: 19em) {
+  .dlg-head {
+    gap: 8px;
+  }
+  .dlg-head h2 {
+    font-size: 1.2rem;
+  }
+  .dlg-head .icon-btn {
+    width: 2.4rem;
+    height: 2.4rem;
+  }
+  .cards.tiles .card > .thumb:not(.poster):not(.shot) img.favimg {
+    display: none;
+  }
 }
 
 /* кнопка раскрытия группы — настоящая кнопка (клавиатура: Tab, Enter/Пробел) */
@@ -2248,30 +2496,22 @@ button.chev:hover {
   line-height: 0;
 }
 
-/* тесно (узкая панель и крупный масштаб): сначала прячутся счётчик и значки — подписи понятнее;
-   совсем узко — значки без подписей. Пороги в em — учитывают масштаб интерфейса. */
-@container (max-width: 18.6em) {
-  .views .badge,
-  .views button > [data-icon] {
-    display: none;
-  }
-  .views button {
-    padding: 0 12px;
-    min-width: 0;
-  }
+/* тесно: сначала прячутся значки, потом и счётчик — подписи понятнее; совсем узко — значки без
+   подписей. Ступень (data-fit) выбирает fitViews в app.js: по тому, помещается ли на деле, —
+   шрифты Windows и Mac разной ширины, общего порога для них нет. */
+.views[data-fit="1"] button > [data-icon],
+.views[data-fit="2"] button > [data-icon],
+.views[data-fit="2"] .badge,
+.views[data-fit="3"] .badge {
+  display: none;
 }
 
-@container (max-width: 13em) {
-  .views button > [data-icon] {
-    display: inline-flex;
-  }
-  .views .v-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
+.views[data-fit="3"] .v-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 /* «Перейти к вкладке»: в списке — справа в строке, в плитках — в углу картинки */
@@ -2301,7 +2541,13 @@ button.chev:hover {
   color: var(--danger, #d14343);
 }
 
-@media (hover: none), (max-width: 900px) {
+@media (hover: none) {
+  .row .r-acts {
+    opacity: 1;
+  }
+}
+
+@container page (max-width: 60em) {
   .row .r-acts {
     opacity: 1;
   }
@@ -2439,6 +2685,16 @@ button.chev:hover {
   gap: 14px;
 }
 
+.view-tools {
+  display: contents;
+}
+
+@container page (max-width: 40em) {
+  .bar .view-tools {
+    display: inline-flex;
+  }
+}
+
 .group-btn .chev-down svg {
   transform: rotate(90deg);
 }
@@ -2449,10 +2705,10 @@ button.chev:hover {
 }
 
 /* узко: «Группы» — значком, заголовок группы — компактнее, счётчик под названием */
-@media (max-width: 600px) {
-  .group-btn {
-    order: 2;
-    padding: 0 12px;
+@container page (max-width: 40em) {
+  button.group-btn {
+    width: var(--h-btn);
+    padding: 0;
   }
   .group-btn .label,
   .group-btn .chev-down {
@@ -2497,7 +2753,7 @@ button.chev:hover {
 
 /* «Собранные» средней ширины: «Плитки/Список» — значками, чтобы полоса действий
    уместилась в одну строку (иначе кнопки уходят вниз и слева остаётся пусто) */
-@container (max-width: 1250px) {
+@container (max-width: 83.4em) {
   .lib-main .layout-seg .label {
     position: absolute;
     width: 1px;
@@ -2539,7 +2795,7 @@ button.chev:hover {
 }
 
 /* узко: отметки — в меню «Отметки ▾», как папки и сайты */
-@media (max-width: 900px) {
+@container page (max-width: 60em) {
   .nav-mark {
     display: none;
   }

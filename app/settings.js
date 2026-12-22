@@ -244,6 +244,7 @@ export async function openSettings(changed) {
   await shotsCount();
   hint("");
   $("settings-dlg").showModal();
+  $("settings-dlg").scrollTop = 0;
   // без рамки фокуса на «×» при открытии: фокус — на само окно
-  $("settings-dlg").querySelector(".dlg-body").focus({ focusVisible: false });
+  $("settings-dlg").querySelector(".dlg-body").focus({ focusVisible: false, preventScroll: true });
 }
