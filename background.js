@@ -6,6 +6,7 @@ import { siteOf, normalizeUrl, collectable } from "./core/url.js";
 import { putShot, shrink, pruneShots } from "./core/shots.js";
 import { migrateKeys, loadSettings, makeItem, addItems, load, patchItems } from "./core/store.js";
 import { sendLinks } from "./core/bot.js";
+import { showToast, shortUrl } from "./core/page-toast.js";
 import { sendBackup, backupDue } from "./core/backup.js";
 
 const APP = chrome.runtime.getURL("app/app.html");
@@ -79,8 +80,8 @@ function menus() {
     line("sep-2");
     page("panel-page", "Открыть сборщик в боковой панели");
     page("library-page", "Открыть собранные ссылки во вкладке");
+    // по ссылке пункт один — тогда Chrome показывает его сразу в меню, а не в подменю
     chrome.contextMenus.create({ id: "send-link", title: "Отправить ссылку в Telegram", contexts: ["link"], targetUrlPatterns: web });
-    chrome.contextMenus.create({ id: "keep-link", title: "Сохранить ссылку в «Собранные»", contexts: ["link"], targetUrlPatterns: web });
   });
 }
 chrome.runtime.onInstalled.addListener(menus);
@@ -108,11 +109,37 @@ async function badge(text, tabId, ms = 4000, color = "#6d5efc") {
 
 // ---------- Отправить вкладку (страницу, ссылку) в Telegram сразу, без страницы сборщика ----------
 // Ссылка попадает и в «Собранные» — с отметкой «В Telegram»: видно, что и когда ушло.
-// Ход — на значке: «…» пока идёт, «✓» — в чате бота, «!» — не получилось (с объяснением в уведомлении).
+// Ход — на значке: «…» пока идёт, «✓» — в чате бота, «!» — не получилось (с объяснением в плашке на странице).
 function sendNote(text) {
   chrome.notifications
     .create({ type: "basic", iconUrl: "icons/icon128.png", title: "Сборщик вкладок", message: text, priority: 0 })
     .catch(() => {});
+}
+
+/**
+ * Итог — плашкой на самой странице (core/page-toast.js). Ушли с вкладки — на той, что сейчас перед вами.
+ * Страница не пускает (служебная, магазин расширений, не отвечает) — обычным уведомлением Chrome.
+ */
+async function pageNote(tabId, text, kind = "ok") {
+  const show = (id, k) =>
+    Promise.race([
+      chrome.scripting.executeScript({ target: { tabId: id }, func: showToast, args: [text, k], injectImmediately: true }).then(
+        (r) => !!(r && r[0] && r[0].result),
+        () => false
+      ),
+      new Promise((r) => setTimeout(() => r(false), 1500)),
+    ]);
+  let where = tabId;
+  if (kind !== "wait") {
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    if (!t || !t.active) {
+      if (t) void show(tabId, "hide"); // «Отправляю…» на прежней вкладке больше не нужна
+      const [now] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
+      where = now ? now.id : null;
+    }
+  }
+  if (where != null && (await show(where, kind))) return;
+  if (kind !== "wait") sendNote(text);
 }
 
 // открыт ли сборщик (вкладка или боковая панель) — тогда итог покажет он сам
@@ -138,15 +165,16 @@ async function sendBusy() {
 async function sendToBot(tab, linkUrl, { notify = true } = {}) {
   if (!tab || tab.id == null) [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (!tab) return { ok: false, text: "Нет текущей вкладки." };
-  const say = (text) => notify && sendNote(text);
+  const say = (text, kind) => notify && pageNote(tab.id, text, kind);
   const url = linkUrl || tab.url || "";
   if (!/^https?:\/\//i.test(url)) {
     await badge("!", tab.id, 4000, "#d14343");
     const text = "Эту страницу не отправить: в бота уходят только веб-адреса (http и https).";
-    say(text);
+    say(text, "err");
     return { ok: false, text };
   }
   await badge("…", tab.id, 0);
+  say("Отправляю в Telegram…", "wait"); // бот мог уснуть — ответ бывает и через минуту
   let ok = false;
   let text = "";
   let title = tab.title || url;
@@ -160,7 +188,7 @@ async function sendToBot(tab, linkUrl, { notify = true } = {}) {
     const first = (await load()).items.find((x) => x.nkey === item.nkey) || item;
     title = first.title || title;
     // по очереди с отправкой из сборщика — тот же замок; занят — говорим, что ждём
-    if (await sendBusy()) say("Идёт другая отправка — эта ссылка уйдёт сразу после неё.");
+    if (await sendBusy()) say("Идёт другая отправка — эта ссылка уйдёт сразу после неё…", "wait");
     const res = await navigator.locks.request("tc-send", async () => {
       await badge("…", tab.id, 0); // значок прежней отправки мог её «…» сменить
       // пока ждали очереди, запись могли отправить (из окна сборщика) или удалить — берём свежую
@@ -193,11 +221,12 @@ async function sendToBot(tab, linkUrl, { notify = true } = {}) {
   } catch (e) {
     text = "не получилось — попробуйте ещё раз.";
   }
-  const short = title.length > 80 ? `${title.slice(0, 79)}…` : title;
+  const name = /^https?:\/\//i.test(title) ? shortUrl(title) : title; // у ссылки названия ещё нет — коротко адрес
+  const short = name.length > 80 ? `${name.slice(0, 79)}…` : name;
   // из меню или с клавиатуры итог видно и без значка на панели (его могли спрятать в меню расширений)
-  if (ok) say(`В Telegram: «${short}»${text ? ` — ${text}` : ""}`);
-  // сборщик закрыли посреди отправки — ошибку покажем уведомлением, а не потеряем
-  else if (notify || !(await appOpen())) sendNote(`Не отправлено: ${text}`);
+  if (ok) say(`В Telegram: «${short}»${text ? ` — ${text}` : ""}`, "ok");
+  // сборщик закрыли посреди отправки — ошибку всё равно покажем, а не потеряем
+  else if (notify || !(await appOpen())) pageNote(tab.id, `Не отправлено: ${text}`, "err");
   await badge(ok ? "✓" : "!", tab.id, 4000, ok ? "#2e9d5b" : "#d14343");
   return { ok, text, title };
 }
@@ -206,20 +235,16 @@ chrome.commands.onCommand.addListener((cmd, tab) => {
   if (cmd === "send-tab") sendToBot(tab);
 });
 
-// Сохранить страницу (вкладка остаётся) или ссылку в «Собранные», без отправки. Итог — на значке и уведомлением.
-async function keepToList(tab, linkUrl) {
+// Сохранить страницу в «Собранные» без отправки, вкладка остаётся. Итог — на значке и плашкой.
+async function keepToList(tab) {
   try {
-    let res;
-    if (linkUrl) {
-      const now = Date.now();
-      res = await addItems([makeItem({ url: linkUrl, title: linkUrl }, {}, now, now)]);
-    } else res = await navigator.locks.request("tc-collect", () => collectTabs([tab], { close: false }));
+    const res = await navigator.locks.request("tc-collect", () => collectTabs([tab], { close: false }));
     const fresh = res.added > 0;
     await badge(fresh ? "+" : "✓", tab.id, 3000, "#2e9d5b");
-    sendNote(fresh ? `Сохранено в «Собранные»: ${linkUrl ? "ссылка" : `«${(tab.title || tab.url).slice(0, 80)}»`}` : "Уже есть в «Собранных».");
+    pageNote(tab.id, fresh ? `Сохранено в «Собранные»: «${(tab.title || shortUrl(tab.url)).slice(0, 80)}»` : "Уже есть в «Собранных»", "ok");
   } catch (e) {
     await badge("!", tab.id, 4000, "#d14343");
-    sendNote("Не получилось сохранить — попробуйте ещё раз.");
+    pageNote(tab.id, "Не получилось сохранить — попробуйте ещё раз.", "err");
   }
 }
 
@@ -228,24 +253,25 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const id = { "site-page": "site", "sleep-page": "sleep", "panel-page": "panel", "library-page": "library" }[info.menuItemId] || info.menuItemId;
   if (id === "send-tab" || id === "send-page") return sendToBot(tab);
   if (id === "send-link") return sendToBot(tab, info.linkUrl);
-  if (id === "keep-link") return keepToList(tab, info.linkUrl);
   if (id === "keep-page") return keepToList(tab);
   if (id === "library") return openApp("library", tab);
   if (id === "panel") return chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
   if (id === "collect-page") {
     if (untouchable(tab, EXT)) {
-      sendNote(tab.pinned ? "Закреплённые вкладки не собираются — открепите её или сохраните без закрытия." : "Эту страницу не собрать.");
+      pageNote(tab.id, tab.pinned ? "Закреплённые вкладки не собираются — открепите её или сохраните без закрытия." : "Эту страницу не собрать.", "err");
       return badge("!", tab.id, 4000, "#d14343");
     }
     const res = await navigator.locks.request("tc-collect", () => collectTabs([tab])).catch(() => null);
     // вкладка с недописанным текстом сохраняется, но остаётся открытой — говорим почему
     if (res && !res.items.length)
-      sendNote(
+      pageNote(
+        tab.id,
         `Сохранено в «Собранные», но вкладка оставлена открытой: ${
           res.unchecked ? "не успели проверить, нет ли в ней недописанного текста." : res.moved ? "пока собирали, она сменила страницу." : "в ней недописанный текст."
-        }`
+        }`,
+        "err"
       );
-    else if (!res) sendNote("Не получилось собрать вкладку — она осталась открытой.");
+    else if (!res) pageNote(tab.id, "Не получилось собрать вкладку — она осталась открытой.", "err");
     return;
   }
   const all = await chrome.tabs.query({ windowId: tab.windowId, windowType: "normal" });
@@ -462,7 +488,8 @@ async function takeShot(tabId) {
     if (PRIVATE.test(host)) return;
     // страница с полем пароля (вход, оплата) — тоже не снимаем
     // поле пароля (вход, оплата) — в любом кадре страницы, в том числе во встроенных окнах оплаты
-    const probes = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => !!document.querySelector('input[type="password"]'), injectImmediately: true }).catch(() => null);
+    const probes = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => !!document.querySelector('input[type="password"], #tab-collector-toast'), injectImmediately: true }).catch(() => null);
+    // и пока на странице наша плашка — она попала бы на снимок
     if (!probes || probes.some((p) => p && p.result)) return;
     lastShot = Date.now();
     const data = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 80 });
