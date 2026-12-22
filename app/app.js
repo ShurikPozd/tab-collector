@@ -47,7 +47,6 @@ const st = {
 
 const GROUPS = ["site", "batch", "none"]; // по сайтам, по сборам, без групп
 try {
-  st.hintDone = localStorage.getItem("tc:hint-done") === "1"; // подсказка «Отметьте вкладки» своё отработала
   st.closedGroups = new Set(JSON.parse(localStorage.getItem("tc:closed-groups") || "[]"));
 } catch (e) {
   /* по умолчанию всё раскрыто */
@@ -449,21 +448,6 @@ function selectable(t) {
   return tabState(t) === "";
 }
 
-/** Подсказка новичку: до первого выбора. Потом строка пустеет, но место держит — список под курсором не прыгает; при следующем открытии её нет. */
-function openHint(sel, total) {
-  if (sel && !st.hintDone) {
-    st.hintDone = true;
-    try {
-      localStorage.setItem("tc:hint-done", "1");
-    } catch (e) {
-      /* хранилище недоступно — подсказка покажется ещё раз */
-    }
-  }
-  const el = $("open-hint");
-  if (!st.hintDone) el.hidden = !total;
-  el.classList.toggle("done", st.hintDone);
-}
-
 function renderOpen() {
   const groups = openGroups();
   const list = $("open-list");
@@ -556,7 +540,6 @@ function renderOpen() {
   $("open-summary").classList.toggle("keep", st.scope === "window"); // показаны не все вкладки — об этом видно всегда
   $("open-picked").innerHTML = `Выбрано <b>${sel}</b> из ${total}`;
   $("open-pick").hidden = !sel;
-  openHint(sel, total);
   // дубли: одна и та же страница открыта несколько раз
   const dups = findDuplicates(st.tabs.filter((t) => tabState(t) === ""), normalizeUrl);
   st.dups = dups.close;

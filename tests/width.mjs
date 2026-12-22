@@ -231,7 +231,6 @@ const HELP = `
 `;
 // [название, что сделать на странице]
 const STATES = [
-  ["open-hint", `const h = $("#open-hint"); if (!window.hinted && localStorage.getItem("tc:hint-done") === "1") { if (h.offsetHeight) throw Error("подсказка вернулась при новом открытии"); window.hinted = true; } if (!window.hinted) { if (h.offsetHeight === 0) throw Error("нет подсказки до первого выбора"); await pick(true); const y = $("#open-list").offsetTop; if (getComputedStyle(h).visibility !== "hidden") throw Error("подсказка осталась после выбора"); await pick(false); if (getComputedStyle(h).visibility !== "hidden" || $("#open-list").offsetTop !== y) throw Error("подсказка вернулась или список прыгнул"); if (localStorage.getItem("tc:hint-done") !== "1") throw Error("подсказка вернётся при следующем открытии"); window.hinted = true; h.hidden = true; }`],
   ["open-tiles", `await view("open", "tiles"); await pick(false)`],
   ["open-tiles-menu", `ctx($(".g-head"))`],
   ["open-tiles-group", `const g = $(".group:not(.open) .chev"); if (g) g.click(); await nap(); await pick(true)`],
