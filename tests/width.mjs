@@ -17,7 +17,7 @@ const SSH = arg("ssh");
 const SHOTS = arg("shots");
 const THEME = arg("theme", "dark");
 const PORT = Number(arg("port", "28795"));
-const VIEWS = { panel320: [320, 800], panel360: [360, 800], panel400: [400, 800], panel480: [480, 800], tab500: [500, 860], tab756: [756, 860], tab1100: [1100, 860], tab1512: [1512, 860] };
+const VIEWS = { panel320: [320, 800], panel360: [360, 800], panel400: [400, 800], panel480: [480, 800], tab500: [500, 860], tab756: [756, 860], tab1100: [1100, 860], tab1200: [1200, 860], tab1512: [1512, 860] };
 const at = arg("at") ? arg("at").split(",") : Object.keys(VIEWS);
 const scales = arg("scale", "0.85,1,1.15,1.3,1.5").split(",").map(Number);
 const PARTS = ["app", "core", "icons", "background.js", "config.js", "manifest.json"]; // без local-config.js: в нём секрет
@@ -188,6 +188,11 @@ function audit() {
     const [p, q] = [i.getBoundingClientRect(), i.closest(".thumb, .r-thumb").getBoundingClientRect()];
     if (Math.abs(p.left + p.right - q.left - q.right) > 3) bad.add(`картинка карточки не по центру: ${i.className}`);
   }
+  // флажок, значок и кнопки карточки без картинки — на одной линии
+  for (const t of [...root.querySelectorAll(".cards.tiles .thumb.icon")].filter(seen).slice(0, 6)) {
+    const mid = [...t.parentElement.querySelectorAll(":scope > .chk .box, .thumb img, .c-actions button")].filter(seen).map((e) => e.getBoundingClientRect()).map((p) => (p.top + p.bottom) / 2);
+    if (Math.max(...mid) - Math.min(...mid) > 1.6) bad.add(`карточка без картинки: не на одной линии (${(Math.max(...mid) - Math.min(...mid)).toFixed(1)}px)`);
+  }
   // значок сайта на карточке не заходит под её кнопки
   for (const i of root.querySelectorAll(".card .thumb img.favimg")) {
     const p = i.getBoundingClientRect();
@@ -226,6 +231,7 @@ const HELP = `
 `;
 // [название, что сделать на странице]
 const STATES = [
+  ["open-hint", `const h = $("#open-hint"); if (!window.hinted && localStorage.getItem("tc:hint-done") === "1") { if (h.offsetHeight) throw Error("подсказка вернулась при новом открытии"); window.hinted = true; } if (!window.hinted) { if (h.offsetHeight === 0) throw Error("нет подсказки до первого выбора"); await pick(true); const y = $("#open-list").offsetTop; if (getComputedStyle(h).visibility !== "hidden") throw Error("подсказка осталась после выбора"); await pick(false); if (getComputedStyle(h).visibility !== "hidden" || $("#open-list").offsetTop !== y) throw Error("подсказка вернулась или список прыгнул"); if (localStorage.getItem("tc:hint-done") !== "1") throw Error("подсказка вернётся при следующем открытии"); window.hinted = true; h.hidden = true; }`],
   ["open-tiles", `await view("open", "tiles"); await pick(false)`],
   ["open-tiles-menu", `ctx($(".g-head"))`],
   ["open-tiles-group", `const g = $(".group:not(.open) .chev"); if (g) g.click(); await nap(); await pick(true)`],

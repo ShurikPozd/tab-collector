@@ -47,6 +47,7 @@ const st = {
 
 const GROUPS = ["site", "batch", "none"]; // по сайтам, по сборам, без групп
 try {
+  st.hintDone = localStorage.getItem("tc:hint-done") === "1"; // подсказка «Отметьте вкладки» своё отработала
   st.closedGroups = new Set(JSON.parse(localStorage.getItem("tc:closed-groups") || "[]"));
 } catch (e) {
   /* по умолчанию всё раскрыто */
@@ -448,6 +449,21 @@ function selectable(t) {
   return tabState(t) === "";
 }
 
+/** Подсказка новичку: до первого выбора. Потом строка пустеет, но место держит — список под курсором не прыгает; при следующем открытии её нет. */
+function openHint(sel, total) {
+  if (sel && !st.hintDone) {
+    st.hintDone = true;
+    try {
+      localStorage.setItem("tc:hint-done", "1");
+    } catch (e) {
+      /* хранилище недоступно — подсказка покажется ещё раз */
+    }
+  }
+  const el = $("open-hint");
+  if (!st.hintDone) el.hidden = !total;
+  el.classList.toggle("done", st.hintDone);
+}
+
 function renderOpen() {
   const groups = openGroups();
   const list = $("open-list");
@@ -540,6 +556,7 @@ function renderOpen() {
   $("open-summary").classList.toggle("keep", st.scope === "window"); // показаны не все вкладки — об этом видно всегда
   $("open-picked").innerHTML = `Выбрано <b>${sel}</b> из ${total}`;
   $("open-pick").hidden = !sel;
+  openHint(sel, total);
   // дубли: одна и та же страница открыта несколько раз
   const dups = findDuplicates(st.tabs.filter((t) => tabState(t) === ""), normalizeUrl);
   st.dups = dups.close;
@@ -1104,6 +1121,7 @@ function card(it) {
       <div class="c-foot">${foot}</div>
     </div>
     <div class="c-actions">
+      <button type="button" class="icon-btn" data-act="open" title="${st.openKeys && st.openKeys.has(it.nkey) ? "Перейти к открытой вкладке" : "Открыть"}" aria-label="${st.openKeys && st.openKeys.has(it.nkey) ? "Перейти к открытой вкладке" : "Открыть"}">${icon("external", 18)}</button>
       <button type="button" class="icon-btn" data-act="mark" aria-haspopup="menu" title="Отметить: хочу, смотрю, готово" aria-label="Отметить">${icon("star", 18)}</button>
       <button type="button" class="icon-btn" data-act="del" title="Убрать из списка" aria-label="Убрать из списка">${icon("trash", 18)}</button>
     </div>
@@ -1406,6 +1424,7 @@ function bindLib() {
     }
     const act = e.target.closest("[data-act]");
     if (act) {
+      if (act.dataset.act === "open") return openItems([it]);
       if (act.dataset.act === "del") return deleteItems([id]);
       if (act.dataset.act === "mark") {
         e.stopPropagation();
@@ -1706,6 +1725,7 @@ async function init() {
   const fit = new ResizeObserver(() => fitRow(views, 3));
   [views, ...views.querySelectorAll(".badge")].forEach((el) => fit.observe(el));
   new ResizeObserver(() => fitRow($("side-nav"), 3)).observe($("side-nav"));
+  new ResizeObserver(placeholder).observe($("q")); // поле сужается и без перерисовки: окно, числа в разделах
   // уведомление — над полосой действий, а не поверх неё
   const picks = [$("open-pick"), $("lib-pick")];
   const pickH = new ResizeObserver(() => document.documentElement.style.setProperty("--pick-h", `${Math.max(...picks.map((x) => x.offsetHeight))}px`));
@@ -1812,7 +1832,7 @@ async function init() {
   applyLayout();
   $("open-view-btn").addEventListener("click", (e) => {
     e.stopPropagation();
-    toggleMenu(e.currentTarget, "open-view", () => layoutItems("open") + scopeItems());
+    toggleMenu(e.currentTarget, "open-view", () => layoutItems("open") + scopeItems() + '<hr /><p class="m-note">Не трогаются: закреплённые вкладки, служебные страницы Chrome и вкладка сборщика.</p>');
   });
   document.querySelectorAll("[data-unpick]").forEach((b) =>
     b.addEventListener("click", () => {

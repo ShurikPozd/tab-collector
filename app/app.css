@@ -668,6 +668,16 @@ input:disabled + .box {
   width: min(480px, calc(100vw - 32px));
 }
 
+.note {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.note.done {
+  visibility: hidden;
+}
+
 /* ---------------------------------------------------------------- открытые: группы по сайтам */
 .groups {
   display: flex;
@@ -1354,6 +1364,15 @@ mark {
 .menu button:hover,
 .menu button:focus-visible {
   background: var(--bg-3);
+}
+
+.menu .m-note {
+  max-width: 17rem;
+  margin: 0;
+  padding: 4px 12px 8px;
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.4;
 }
 
 .menu hr {
@@ -2245,6 +2264,11 @@ mark {
   background: color-mix(in srgb, var(--bg) 78%, transparent);
 }
 
+/* флажок — на одной линии с кнопками справа */
+.cards.tiles .card > .chk {
+  top: calc(10px + (2.5rem - round(1.4rem, 2px) - 12px) / 2);
+}
+
 .cards.tiles .c-actions {
   position: absolute;
   top: 10px;
@@ -2506,15 +2530,29 @@ mark {
   gap: 7px;
 }
 
-/* нет ни картинки, ни снимка — низкая полоса, значок сайта ровно посередине */
+/* нет ни картинки, ни снимка — низкая полоса: флажок, значок сайта посередине и кнопки на одной линии */
 .cards.tiles .card > .thumb.icon {
-  height: 5.5rem;
+  container: icon-thumb / inline-size;
+  height: calc(2.5rem + 20px);
   aspect-ratio: auto;
 }
 
-.cards.tiles .card > .thumb.icon img.favimg {
-  width: 2.4rem;
-  height: 2.4rem;
+.cards.tiles .card > .thumb.icon :is(img.favimg, svg) {
+  width: 2rem;
+  height: 2rem;
+}
+
+/* узкая карточка: между флажком и тремя кнопками значок посередине не встанет (сайт подписан ниже).
+   Кнопки видны всегда — значка нет; появляются при наведении — уступает им место */
+@container icon-thumb (max-width: 20.5em) {
+  .cards.tiles .card:is(:hover, :focus-within) > .thumb.icon :is(img.favimg, svg) {
+    opacity: 0;
+  }
+  @container page (max-width: 60em) {
+    .cards.tiles .card > .thumb.icon :is(img.favimg, svg) {
+      display: none;
+    }
+  }
 }
 
 @container page (max-width: 46.7em) {
@@ -2523,8 +2561,7 @@ mark {
   }
 }
 
-/* очень узко: заголовок окна и «×» — меньше; на карточке кнопкам и флажку едва хватает места —
-   значок сайта уступает (сайт подписан ниже) */
+/* очень узко: заголовок окна и «×» — меньше */
 @container page (max-width: 19em) {
   .dlg-head {
     gap: 8px;
@@ -2535,9 +2572,6 @@ mark {
   .dlg-head .icon-btn {
     width: 2.4rem;
     height: 2.4rem;
-  }
-  .cards.tiles .card > .thumb.icon img.favimg {
-    display: none;
   }
 }
 
