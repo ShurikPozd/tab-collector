@@ -34,6 +34,7 @@ const st = {
   scope: "all",
   openSel: new Set(),
   openGroups: new Set(),
+  shutGroups: new Set(), // свёрнутые там, где группы раскрыты сами
   libSel: new Set(),
   filter: { type: "all" },
   q: "",
@@ -99,6 +100,24 @@ function groupItems(items) {
     }
   }
   return [...groups.values()].sort((a, b) => b.items.length - a.items.length);
+}
+
+/** Плавно раскрыть или свернуть группу. find — её элемент (список перерисовывается), paint — перерисовка. */
+async function fold(find, opening, paint) {
+  if (opening) paint();
+  const box = find();
+  const body = box && box.querySelector(".g-rows, .lg-cards");
+  if (body && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const opt = { duration: 300, easing: "cubic-bezier(0.22, 1, 0.36, 1)", direction: opening ? "normal" : "reverse" };
+    const chev = box.querySelector(".chev svg");
+    for (const el of [body, chev]) el.getAnimations().forEach((a) => a.cancel()); // щелчок посреди движения: меряем полную высоту
+    const cs = getComputedStyle(body);
+    const h = body.offsetHeight;
+    chev.animate({ transform: ["rotate(90deg)", "rotate(-90deg)"] }, opt);
+    const a = body.animate({ height: ["0px", `${h}px`], paddingTop: ["0px", cs.paddingTop], paddingBottom: ["0px", cs.paddingBottom], overflow: ["clip", "clip"] }, opt);
+    await a.finished.catch(() => {}); // щёлкнули ещё раз — прежнее движение отменено
+  }
+  if (!opening) paint();
 }
 
 function groupHead(g, visAll) {
@@ -444,6 +463,11 @@ function openGroups() {
   return [...groups.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
 }
 
+/** Сайтов мало или идёт поиск — группы показаны раскрытыми. */
+function autoOpened(groups = openGroups()) {
+  return groups.length <= 3 || !!st.q;
+}
+
 function selectable(t) {
   return tabState(t) === "";
 }
@@ -454,7 +478,7 @@ function renderOpen() {
   const total = groups.reduce((n, [, ts]) => n + ts.filter(selectable).length, 0);
   $("open-count").textContent = String(st.tabs.filter((t) => tabState(t) === "").length || "");
   $("open-empty").hidden = groups.length > 0;
-  const autoOpen = groups.length <= 3 || !!st.q;
+  const autoOpen = autoOpened(groups);
 
   const html = groups
     .map(([site, tabs]) => {
@@ -469,7 +493,7 @@ function renderOpen() {
         .sort((a, b) => b[1] - a[1])
         .map(([k, n]) => `${k.toLowerCase()} ${n}`)
         .join(" · ");
-      const isOpen = autoOpen || st.openGroups.has(site);
+      const isOpen = (autoOpen && !st.shutGroups.has(site)) || st.openGroups.has(site);
       const rows = isOpen
         ? tabs
             .map((t) => {
@@ -511,7 +535,7 @@ function renderOpen() {
         <div class="g-head">
           <span class="chk g-chk"><input type="checkbox" ${pick.length && nSel === pick.length ? "checked" : ""} ${pick.length ? "" : "disabled"} data-ind="${nSel > 0 && nSel < pick.length ? 1 : 0}" aria-label="Выбрать все вкладки ${esc(site)}" /><span class="box"></span></span>
           <span class="fav">${favImg((tabs.find((t) => t.favIconUrl) || {}).favIconUrl, tabs[0].url)}</span>
-          <span class="g-name"><span class="g-title">${dots(hostLabel(site))}</span>${kindsText ? `<span class="g-kinds">${esc(kindsText)}</span>` : ""}</span>
+          <span class="g-name"><span class="g-title" title="${esc(hostLabel(site))}">${dots(hostLabel(site))}</span>${kindsText ? `<span class="g-kinds">${esc(kindsText)}</span>` : ""}</span>
           <span class="g-count">${nSel ? `${nSel} из ${pick.length}` : tabs.length}<span class="g-count-w"> ${nSel ? "" : plural(tabs.length, "вкладка", "вкладки", "вкладок")}</span></span>
           <button type="button" class="chev" aria-expanded="${isOpen}" aria-label="${isOpen ? "Свернуть" : "Показать"} вкладки ${esc(hostLabel(site))}">${icon("chevron", 20)}</button>
           ${isOpen ? "" : `<span class="g-list">${tabs
@@ -718,6 +742,7 @@ async function sendTabsNow(ids, btn) {
     let said = "";
     // подсказку с «Вернуть» от другого действия ходом отправки не затираем
     const say = (text) => ($("toast").hidden || !said || $("toast-text").textContent === said) && toast((said = text), undefined, { stay: true });
+    const slow = setTimeout(() => say(`Всё ещё отправляю ${btn ? "текущую вкладку" : ids.length === 1 ? "вкладку" : nTabsAcc(ids.length)}: если бот спал, он просыпается до минуты`), 12000);
     say(busy ? `Идёт другая отправка — ${what} уйдёт сразу после неё…` : `Отправляю ${btn ? "текущую вкладку" : ids.length === 1 ? "вкладку" : nTabsAcc(ids.length)} в Telegram…`);
     // итог ждёт, пока видно чужое «Вернуть»: иначе закрытое тем временем было бы уже не вернуть
     const finish = async (text) => {
@@ -728,6 +753,7 @@ async function sendTabsNow(ids, btn) {
     for (const tabId of ids) {
       if (results.length) say(`Отправляю в Telegram: ${results.length + 1} из ${ids.length}…`);
       results.push((await chrome.runtime.sendMessage({ type: "send-tab", tabId }).catch(() => null)) || { ok: false, text: "не получилось — попробуйте ещё раз." });
+      clearTimeout(slow);
       if (results[results.length - 1].fatal) break; // нет связи или бот просит подождать — с остальными будет то же
     }
     if (ids.length === 1) {
@@ -824,8 +850,13 @@ function bindOpen() {
         const tabs = openGroups().find(([s]) => s === site)?.[1].filter(selectable) || [];
         const allOn = tabs.every((t) => st.openSel.has(t.id));
         for (const t of tabs) allOn ? st.openSel.delete(t.id) : st.openSel.add(t.id);
-      } else if (st.openGroups.has(site)) st.openGroups.delete(site);
-      else st.openGroups.add(site);
+      } else {
+        // сайтов мало или идёт поиск — группы раскрыты сами, но свернуть можно и их
+        const opening = !st.openGroups.has(site) && (!autoOpened() || st.shutGroups.has(site));
+        st.openGroups[opening ? "add" : "delete"](site);
+        st.shutGroups[opening ? "delete" : "add"](site);
+        return void fold(() => $("open-list").querySelector(`[data-site="${CSS.escape(site)}"]`), opening, renderOpen);
+      }
       renderOpen();
       return;
     }
@@ -1088,7 +1119,7 @@ function card(it) {
       : `<span class="thumb icon"><img class="favimg" src="${esc(it.favicon || siteFav(it.url))}" alt="" loading="lazy" /></span>`;
   const foot = [
     `<span>${esc(dateText(it.addedAt))}</span>`,
-    folder ? `<span>${icon("folder", 14).replace("<svg", '<svg style="display:inline;vertical-align:-2px;margin-right:4px"')}${esc(folder.name)}</span>` : "",
+    folder ? `<span class="c-folder">${icon("folder", 14)}<span>${esc(folder.name)}</span></span>` : "",
     it.sentAt ? `<span class="c-sent">✓ в Telegram${it.sentCategory ? ` · ${esc(it.sentCategory)}` : ""}</span>` : "",
     it.enrich === "pending" ? `<span class="c-pending">уточняю описание…</span>` : "",
     st.openKeys && st.openKeys.has(it.nkey) ? `<span class="c-open">● открыта</span>` : "",
@@ -1099,7 +1130,7 @@ function card(it) {
     <div class="c-body">
       <div class="c-kicker"><span class="tag kind">${esc(it.icon)} ${esc(it.kindLabel)}</span>${it.mark ? `<span class="tag mark mark-${esc(it.mark)}">${MARK_ICON[it.mark] || ""} ${esc(markLabel(it.mark, it.kind))}</span>` : ""}<span>${esc(siteLabel(it))}</span></div>
       <a class="c-title" href="${esc(it.url)}" data-open title="${st.openKeys && st.openKeys.has(it.nkey) ? "Перейти к открытой вкладке" : "Открыть"}">${hl(it.title || it.url, st.q)}</a>
-      ${it.meta ? `<div class="c-meta">${hl(it.meta, st.q)}</div>` : ""}
+      ${it.meta ? `<div class="c-meta">${hl(it.meta.replaceAll("★ ", "★\u00a0"), st.q)}</div>` : ""}
       ${it.description ? `<div class="c-desc">${hl(it.description, st.q)}</div>` : ""}
       <div class="c-foot">${foot}</div>
     </div>
@@ -1138,12 +1169,17 @@ function renderLib() {
   if (libHtml !== st.libHtml) {
     st.libHtml = libHtml;
     keepFocus($("lib-list"), () => ($("lib-list").innerHTML = libHtml));
+    // меню «Отметить» у карточки открыто — её кнопка пересоздана: привязываем к новой
+    if (!$("folder-menu").hidden && menuOpener && !menuOpener.isConnected && $("folder-menu").dataset.kind === "mark") {
+      menuOpener = $("lib-list").querySelector(`[data-id="${CSS.escape(markTarget[0] || "")}"] [data-act="mark"]`);
+      if (!menuOpener) closeMenu();
+    }
   }
   $("lib-list").querySelectorAll('input[data-ind="1"]').forEach((i) => (i.indeterminate = true));
   fillShots($("lib-list"));
   const more = $("more-btn");
   more.hidden = vis.length <= st.shown;
-  more.textContent = `Показать ещё ${Math.min(PAGE, vis.length - st.shown)}`;
+  more.textContent = `Показать ещё ${nLinksAcc(Math.min(PAGE, vis.length - st.shown))}`;
   $("lib-empty").hidden = vis.length > 0;
   if (!vis.length && st.items.length) {
     $("lib-empty").querySelector(".empty-title").textContent = "Ничего не нашлось";
@@ -1220,15 +1256,24 @@ function placeMenu(anchor, at) {
   if (!at) anchor.setAttribute("aria-expanded", "true");
   if (!at) document.querySelectorAll(".menu-on").forEach((x) => x.classList.remove("menu-on"));
   menu.querySelectorAll("button").forEach((b) => b.setAttribute("role", b.hasAttribute("aria-checked") ? "menuitemradio" : "menuitem"));
+  posMenu(anchor, at);
+  menu.querySelector("button").focus({ preventScroll: true });
+}
+
+function posMenu(anchor, at) {
+  const menu = $("folder-menu");
   const r = at ? { left: at.x, top: at.y, bottom: at.y } : anchor.getBoundingClientRect();
   const gap = at ? 2 : 6;
   const w = menu.offsetWidth;
+  menu.style.maxHeight = "";
+  // длинный список, который и так прокручивается, — ниже кнопки, а не поверх неё
+  const under = innerHeight - 16 - r.bottom - gap;
+  if (!at && menu.scrollHeight > menu.clientHeight + 1 && menu.offsetHeight > under && menu.offsetHeight > r.top - gap - 16 && under >= 240) menu.style.maxHeight = `${under}px`;
   const h = menu.offsetHeight;
   menu.style.left = `${Math.max(16, Math.min(r.left, innerWidth - w - 16))}px`;
   // под кнопкой, иначе над ней; не помещается ни там, ни там — у края окна, но целиком на экране
   const top = r.bottom + gap + h <= innerHeight - 16 ? r.bottom + gap : r.top - h - gap;
   menu.style.top = `${Math.max(16, Math.min(top, innerHeight - h - 16))}px`;
-  menu.querySelector("button").focus({ preventScroll: true });
 }
 
 let markTarget = [];
@@ -1250,7 +1295,7 @@ function showFolderMenu(anchor) {
   const menu = $("folder-menu");
   menu.dataset.kind = "folders";
   menu.innerHTML =
-    st.folders.map((f) => `<button type="button" data-folder="${esc(f.id)}">${icon("folder", 18)}<span class="m-label">${esc(f.name)}</span></button>`).join("") +
+    st.folders.map((f) => `<button type="button" data-folder="${esc(f.id)}" title="${esc(f.name)}">${icon("folder", 18)}<span class="m-label">${esc(f.name)}</span></button>`).join("") +
     (st.folders.length ? "<hr />" : "") +
     `<button type="button" data-folder="">${icon("close", 18)}<span>Убрать из папки</span></button>
      <button type="button" data-folder="new">${icon("folderPlus", 18)}<span>Новая папка…</span></button>`;
@@ -1326,7 +1371,7 @@ function bindLib() {
       menu.dataset.kind = "folder-pick";
       menu.innerHTML =
         st.folders
-          .map((f) => `<button type="button" data-folder-pick="${esc(f.id)}">${icon("folder", 18)}<span class="m-label">${esc(f.name)}</span><span class="m-count">${st.items.filter((it) => it.folder === f.id).length}</span></button>`)
+          .map((f) => `<button type="button" data-folder-pick="${esc(f.id)}" title="${esc(f.name)}">${icon("folder", 18)}<span class="m-label">${esc(f.name)}</span><span class="m-count">${st.items.filter((it) => it.folder === f.id).length}</span></button>`)
           .join("") +
         (st.folders.length ? "<hr />" : "") +
         `<button type="button" data-folder-pick="new">${icon("folderPlus", 18)}<span class="m-label">Новая папка…</span></button>`;
@@ -1342,7 +1387,7 @@ function bindLib() {
       menu.innerHTML =
         `<button type="button" data-site-pick="">${icon("list", 18)}<span>Все сайты</span></button><hr />` +
         st.siteList
-          .map((x) => `<button type="button" data-site-pick="${esc(x.site)}"><span class="fav">${favImg(x.sample.favicon, x.sample.url)}</span><span class="m-label">${dots(x.label)}</span><span class="m-count">${x.n}</span></button>`)
+          .map((x) => `<button type="button" data-site-pick="${esc(x.site)}" title="${esc(x.label)}"><span class="fav">${favImg(x.sample.favicon, x.sample.url)}</span><span class="m-label">${dots(x.label)}</span><span class="m-count">${x.n}</span></button>`)
           .join("");
       placeMenu(sb);
       return;
@@ -1389,8 +1434,10 @@ function bindLib() {
         const allOn = list.every((it) => st.libSel.has(it.id));
         for (const it of list) allOn ? st.libSel.delete(it.id) : st.libSel.add(it.id);
       } else {
-        st.closedGroups.has(key) ? st.closedGroups.delete(key) : st.closedGroups.add(key);
+        const opening = st.closedGroups.has(key);
+        opening ? st.closedGroups.delete(key) : st.closedGroups.add(key);
         saveClosed();
+        return void fold(() => $("lib-list").querySelector(`[data-g="${CSS.escape(key)}"]`), opening, renderLib);
       }
       renderLib();
       return;
@@ -1594,7 +1641,12 @@ function bindLib() {
   document.addEventListener(
     "scroll",
     (e) => {
-      if ($("folder-menu").dataset.kind === "tab" && !(e.target.closest && e.target.closest("#folder-menu"))) closeMenu();
+      const menu = $("folder-menu");
+      if (menu.hidden || (e.target.closest && e.target.closest("#folder-menu"))) return;
+      // меню под кнопкой едет вместе с ней; кнопка ушла с экрана — закрывается
+      const r = menu.dataset.kind !== "tab" && menuOpener && menuOpener.isConnected && menuOpener.getBoundingClientRect();
+      if (r && r.bottom > 0 && r.top < innerHeight) posMenu(menuOpener);
+      else closeMenu();
     },
     true
   );
@@ -1701,6 +1753,8 @@ chrome.storage.session.onChanged.addListener(async (ch) => {
 
 async function init() {
   hydrateIcons();
+  // на Mac клавиши — их знаками
+  if (/Mac/.test(navigator.platform)) for (const el of document.querySelectorAll("[title]")) el.title = el.title.replace("Alt+Shift+", "⌥⇧").replace("Shift+щелчок", "⇧ и щелчок").replace("Ctrl+Z", "⌘Z");
   new ResizeObserver(() => document.documentElement.style.setProperty("--top-h", `${document.querySelector(".top").offsetHeight}px`)).observe(
     document.querySelector(".top")
   );
@@ -1753,12 +1807,14 @@ async function init() {
     st.shown = PAGE;
     st.libSel.clear();
     st.openSel.clear(); // «Собрать» — только то, что видно
+    st.shutGroups.clear(); // найденное не прячется в свёрнутой группе
     renderOpen();
     renderLib();
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "/" && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !document.querySelector("dialog[open]")) {
       e.preventDefault();
+      closeMenu();
       q.focus();
     } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === "KeyA") {
       // Ctrl+A вне полей ввода — «Выбрать все» в текущем разделе
@@ -1770,7 +1826,7 @@ async function init() {
       all.checked = true;
       all.dispatchEvent(new Event("change"));
     } else if (e.key === "Escape") {
-      closeMenu();
+      if (!$("folder-menu").hidden) return closeMenu(true); // сначала меню, потом поиск
       if (document.activeElement === q && q.value) {
         q.value = "";
         q.dispatchEvent(new Event("input"));

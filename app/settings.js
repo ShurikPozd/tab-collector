@@ -5,11 +5,13 @@ import { botSettings, ping, defaultBaseUrl } from "../core/bot.js";
 import { linksWord } from "../core/format.js";
 import { clearShots, countShots } from "../core/shots.js";
 import { forgetShots } from "./peek.js";
-import { confirmDlg } from "./ui.js";
+import { confirmDlg, closeOutside } from "./ui.js";
 
 const $ = (id) => document.getElementById(id);
 let bound = false;
 let onChange = () => {};
+let saved = ""; // адрес и секрет, как они записаны, — чтобы не потерять вписанное
+const typed = () => `${$("set-url").value.trim()}\n${$("set-token").value.trim()}`;
 
 const PANEL = new URLSearchParams(location.search).has("panel");
 const SCALE_KEY = PANEL ? "scalePanel" : "scaleTab";
@@ -108,6 +110,13 @@ function bind() {
   bound = true;
   const dlg = $("settings-dlg");
   dlg.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => dlg.close()));
+  closeOutside(dlg, () => typed() === saved);
+  for (const id of ["set-url", "set-token"])
+    $(id).addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.isComposing) return;
+      e.preventDefault();
+      $("set-save").click();
+    });
   dlg.querySelectorAll("[data-theme-set]").forEach((b) =>
     b.addEventListener("click", async () => {
       applyTheme(b.dataset.themeSet);
@@ -135,6 +144,7 @@ function bind() {
     const url = $("set-url").value.trim().replace(/\/+$/, "");
     if (url && !okUrl(url)) return hint("Адрес бота должен начинаться с https:// (http — только для localhost)", "err");
     await saveSettings({ baseUrl: url === (await defaultBaseUrl()) ? "" : url, token: $("set-token").value.trim() });
+    saved = typed();
     hint("Сохранено.", "ok");
     await syncStatus();
     chrome.runtime.sendMessage({ type: "sync-now" }).catch(() => {}); // секрет появился — можно обменяться списком
@@ -152,6 +162,7 @@ function bind() {
     }
     hint("Проверяю… если бот спал, он просыпается до минуты.");
     await saveSettings({ baseUrl: url === (await defaultBaseUrl()) ? "" : url, token: $("set-token").value.trim() });
+    saved = typed();
     const r = await ping();
     b.disabled = false;
     b.classList.remove("spin");
@@ -205,7 +216,7 @@ function bind() {
     const b = $("backup-send");
     b.disabled = true;
     b.classList.add("spin");
-    $("backup-status").textContent = "Отправляю копию…";
+    $("backup-status").textContent = "Отправляю копию… если бот спал, он просыпается до минуты.";
     const r = await chrome.runtime.sendMessage({ type: "backup-now" }).catch(() => null);
     b.disabled = false;
     b.classList.remove("spin");
@@ -244,6 +255,7 @@ export async function openSettings(changed) {
   $("set-url").value = s.baseUrl;
   $("set-token").value = settings.token || "";
   $("set-token").type = "password";
+  saved = typed();
   $("set-token-hint").textContent = s.tokenFromFile
     ? "Сейчас используется секрет из файла local-config.js. Впишите сюда, чтобы заменить."
     : "Тот же секрет, что у «Сводки комментариев YouTube». Хранится только в этом браузере.";

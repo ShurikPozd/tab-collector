@@ -4,6 +4,17 @@ export function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
+/** Щелчок мимо окна закрывает его. allow — можно ли сейчас (идёт отправка, есть несохранённое — нельзя). */
+export function closeOutside(dlg, allow = () => true) {
+  const out = (e) => {
+    const r = dlg.getBoundingClientRect();
+    return e.target === dlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
+  };
+  let from = false; // нажали и отпустили мимо: выделение текста, начатое в окне, его не закроет
+  dlg.addEventListener("mousedown", (e) => (from = out(e)));
+  dlg.addEventListener("click", (e) => from && out(e) && allow() && dlg.close());
+}
+
 function modal(html, { onReady } = {}) {
   return new Promise((resolve) => {
     const dlg = document.createElement("dialog");
@@ -22,6 +33,8 @@ function modal(html, { onReady } = {}) {
       const input = dlg.querySelector("input");
       if (!input || input.value.trim()) dlg.close("ok");
     });
+    const was = dlg.querySelector("input")?.value;
+    closeOutside(dlg, () => dlg.querySelector("input")?.value === was); // начатое название щелчком мимо не теряется
     dlg.showModal();
     onReady && onReady(dlg);
   });

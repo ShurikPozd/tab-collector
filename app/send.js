@@ -4,7 +4,7 @@ import { hydrateIcons } from "./icons.js";
 import { itemText, listParts, linksWord, descLimit, plural } from "../core/format.js";
 import { sendLinks, botSettings, sendable } from "../core/bot.js";
 import { patchItems, load } from "../core/store.js";
-import { esc } from "./ui.js";
+import { esc, closeOutside } from "./ui.js";
 
 const $ = (id) => document.getElementById(id);
 let items = [];
@@ -56,7 +56,13 @@ function preview() {
     $("send-preview").textContent = items.length > 1 ? `${first}\n\n…и ещё ${items.length - 1} — каждая своим постом` : first;
   } else {
     const parts = listParts(items, $("list-title").value.trim(), descMax);
-    $("send-preview").textContent = parts[0] + (parts.length > 1 ? `\n\n…и ещё ${parts.length - 1} ${plural(parts.length - 1, "часть", "части", "частей")} (в Telegram сообщение — до 4096 символов)` : "");
+    // начало списка: весь он сделал бы окно в несколько экранов
+    let k = Math.min(items.length, 5);
+    while (k > 1 && listParts(items.slice(0, k), $("list-title").value.trim(), descMax).length > 1) k--;
+    const some = listParts(items.slice(0, k), $("list-title").value.trim(), descMax)[0];
+    const head = parts[0].slice(0, parts[0].indexOf("\n\n"));
+    const more = [k < items.length ? `…и ещё ${linksWord(items.length - k)}` : "", parts.length > 1 ? `Всего ${parts.length} ${plural(parts.length, "сообщение", "сообщения", "сообщений")}: одно в Telegram — до 4096 символов` : ""].filter(Boolean).join(". ");
+    $("send-preview").textContent = head + some.slice(some.indexOf("\n\n")) + (more ? `\n\n${more}` : "");
   }
 }
 
@@ -101,6 +107,7 @@ function bind() {
       dlg.close();
     })
   );
+  closeOutside(dlg, () => !ctl); // пока идёт отправка, щелчок мимо её не прерывает
   dlg.addEventListener("cancel", (e) => {
     if (ctl) {
       e.preventDefault();
@@ -129,6 +136,8 @@ async function go() {
     return status("Сначала впишите секрет бота в настройках (значок справа вверху).", "err");
   }
   status(m === "each" ? "Отправляю… бот сохраняет ссылки по одной, это может занять пару минут." : "Отправляю список…");
+  // долгая тишина — говорим, в чём дело
+  const slow = setTimeout(() => status("Бот ещё не ответил: если он спал, просыпается до минуты. Подождите или нажмите «Остановить»."), 12000);
   let res;
   try {
   // отправка идёт в другом окне сборщика — не ждём молча, а говорим
@@ -150,6 +159,7 @@ async function go() {
     desc: descChoice(m),
     signal: ctl.signal,
     onStep: ({ sent, total, waiting }) => {
+      clearTimeout(slow);
       if (waiting) status(`Отправлено ${sent} из ${total}. Бот просит подождать — продолжу через ${waiting} с.`);
       else status(`Отправлено ${sent} из ${total}…`);
     },
@@ -168,6 +178,7 @@ async function go() {
   } catch (err) {
     res = { error: "Не получилось отправить — попробуйте ещё раз.", results: new Map(), saved: 0, exists: 0, failed: 0, posts: 0, skipped: 0 };
   } finally {
+    clearTimeout(slow);
     ctl = null;
     busy(false);
   }

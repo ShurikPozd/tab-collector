@@ -17,7 +17,7 @@ const SSH = arg("ssh");
 const SHOTS = arg("shots");
 const THEME = arg("theme", "dark");
 const PORT = Number(arg("port", "28795"));
-const VIEWS = { panel320: [320, 800], panel360: [360, 800], panel400: [400, 800], panel480: [480, 800], tab500: [500, 860], tab756: [756, 860], tab1100: [1100, 860], tab1200: [1200, 860], tab1512: [1512, 860] };
+const VIEWS = { panel320: [320, 800], panel360: [360, 800], panel400: [400, 800], panel480: [480, 800], tab360: [360, 800], tab500: [500, 860], tab700: [700, 860], tab756: [756, 860], tab1000: [1000, 860], tab1100: [1100, 860], tab1200: [1200, 860], tab1440: [1440, 900], tab1512: [1512, 860], tab1920: [1920, 1000] };
 const at = arg("at") ? arg("at").split(",") : Object.keys(VIEWS);
 const scales = arg("scale", "0.85,1,1.15,1.3,1.5").split(",").map(Number);
 const PARTS = ["app", "core", "icons", "background.js", "config.js", "manifest.json"]; // без local-config.js: в нём секрет
@@ -206,6 +206,10 @@ function audit() {
     if (r.left < 0 || r.top < 0 || r.right > W + 0.5 || r.bottom > H + 0.5) bad.add(`не помещается в окно: ${name(e)} ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`);
     if (e.scrollWidth > e.clientWidth + 1) bad.add(`прокрутка вбок внутри: ${name(e)}`);
   }
+  // прокрутка в прокрутке: прокручиваемое окно, а в нём ещё одна прокрутка
+  const rolls = (e) => /auto|scroll/.test(cs(e).overflowY) && e.scrollHeight > e.clientHeight + 1;
+  if (dlg) for (const e of dlg.querySelectorAll("*")) if (seen(e) && rolls(e)) bad.add(`прокрутка внутри окна: ${name(e)}`);
+  if (W >= 1000) for (const p of root.querySelectorAll(".field-hint, .mode-text")) if (seen(p) && p.getBoundingClientRect().height / parseFloat(cs(p).lineHeight) > 3.5) bad.add(`пояснение длиннее трёх строк: ${name(p)}`);
   const [tst, pck] = [document.querySelector(".toast"), [...document.querySelectorAll(".pick")].find(seen)];
   if (seen(tst) && pck && tst.getBoundingClientRect().bottom > pck.getBoundingClientRect().top) bad.add("уведомление закрывает полосу действий");
   // под рукой при прокрутке: фильтры и кнопки для выбранного на экране, а списку остаётся место
@@ -240,6 +244,8 @@ const STATES = [
   ["do-one-window-end", `await chrome.windows.remove(window.w2); await nap(300); $("#open-view-btn").click(); if ($("[data-scope-pick]")) throw Error("окно одно, а выбор окна остался")`],
   ["open-list-menu", `await pick(false); const r = [...document.querySelectorAll(".row:not(.off)")].pop(); r.scrollIntoView({ block: "center" }); await nap(150); ctx(r)`],
   ["open-toast", `const m = await import("./app.js"); m.toast("Закрыто: 12 вкладок (оставлены открытыми: с недописанным текстом — 3, закреплённые — 2)", () => {}, { stay: true })`],
+  // свернуть и развернуть группу: с движением, но итог верный — и когда щёлкнули дважды подряд
+  ["do-fold", `$("#toast").hidden = true; const g = () => $(".group"); const c = () => g().querySelector(".chev").click(); if (!g().classList.contains("open")) { c(); await nap(400); } if (!$(".group.open .row")) throw Error("группа не раскрылась"); c(); await nap(400); if (g().classList.contains("open")) throw Error("группа не свернулась"); c(); await nap(100); c(); await nap(60); c(); await nap(450); if (!g().classList.contains("open") || g().querySelector(".g-rows").offsetHeight < 60) throw Error("после быстрых щелчков группа не раскрыта")`],
   ["open-none", `const q = $("#q"); q.value = "йцукен"; q.dispatchEvent(new Event("input", { bubbles: true })); await nap(300)`],
   ["lib-tiles", `const q = $("#q"); q.value = ""; q.dispatchEvent(new Event("input", { bubbles: true })); await nap(300); $("#tab-library").click(); await nap(); $(".side-nav .nav-main").click(); await view("library", "tiles"); await pick(false)`],
   ["lib-tiles-sel", `await pick(true)`],
@@ -252,11 +258,16 @@ const STATES = [
   ["lib-menu-main", `const b = $(".nav-all-btn"); if (b.offsetWidth) b.click()`],
   ["lib-menu-marks", `const b = $(".nav-marks-btn"); if (b.offsetWidth) b.click()`],
   ["lib-menu-folders", `const b = $(".nav-folders-btn"); if (b.offsetWidth) b.click()`],
-  ["lib-menu-sites", `const b = $(".nav-sites-btn"); if (b.offsetWidth) b.click()`],
+  ["lib-menu-sites", `const b = $(".nav-sites-btn"); if (b.offsetWidth) { b.click(); const [p, q] = [b.getBoundingClientRect(), $("#folder-menu").getBoundingClientRect()]; if (innerHeight - p.bottom > 270 && q.top < p.bottom) throw Error("список сайтов лёг поверх своей кнопки"); }`],
   // действия, а не только вид: что лежит за «Ещё» и на полосе — работает
   ["do-delete-undo", `scrollTo(0, 0); await pick(false); const n = () => Number($("#lib-count").textContent); const was = n(); $(".card .chk input").click(); await nap(60); const b = $("#pick-more"); if (b.offsetWidth) { b.click(); $('[data-pick-do="delete-btn"]').click(); } else $("#delete-btn").click(); for (let i = 0; i < 40 && n() !== was - 1; i++) await nap(25); if (n() !== was - 1) throw Error("не удалилось"); if (!$("#lib-pick").hidden) throw Error("полоса осталась без выбранного"); $("#toast-undo").click(); for (let i = 0; i < 40 && n() !== was; i++) await nap(25); if (n() !== was) throw Error("«Вернуть» не вернуло")`],
   ["do-toast-over-pick", `await pick(true); const m = await import("./app.js"); m.toast("Убрано из списка: 1 ссылку", () => {}, { stay: true }); await nap(80)`],
   ["do-unpick", `$("#lib-pick [data-unpick]").click(); await nap(); if (!$("#lib-pick").hidden || $(".card .chk input:checked")) throw Error("выбор не снялся")`],
+  ["do-fold-lib", `const g = () => $(".lgroup"); if (g()) { const c = () => g().querySelector(".chev").click(); if (g().classList.contains("closed")) { c(); await nap(400); } const h = g().offsetHeight; c(); await nap(400); if (!g().classList.contains("closed")) throw Error("группа не свернулась"); c(); await nap(450); if (g().classList.contains("closed") || Math.abs(g().offsetHeight - h) > 1) throw Error("группа не раскрылась как была"); }`],
+  // данные обновились: открытое меню и набранное на месте; Esc — сначала меню, потом поиск
+  ["do-live", `const q = $("#q"); q.value = "запись"; q.dispatchEvent(new Event("input", { bubbles: true })); await nap(60); const m = $("#folder-menu"); const act = () => document.querySelectorAll('.card [data-act="mark"]')[1]; act().click(); await nap(); const was = scrollY; const k = Object.keys(await chrome.storage.local.get()).filter((x) => x.startsWith("it:"))[1]; const it = (await chrome.storage.local.get(k))[k]; await chrome.storage.local.set({ [k]: { ...it, description: "обновлено " + Math.random() } }); await nap(420); if (m.hidden) throw Error("обновление закрыло меню"); if (!m.contains(document.activeElement)) throw Error("обновление увело фокус из меню"); if (q.value !== "запись" || Math.abs(scrollY - was) > 1) throw Error("обновление сбило поиск или прокрутку"); const esc = (e) => e.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); esc(document.activeElement); if (!m.hidden || q.value !== "запись") throw Error("Esc закрыл не меню"); if (document.activeElement !== act()) throw Error("после Esc фокус не на кнопке меню"); q.focus(); esc(q); await nap(60); if (q.value) throw Error("второй Esc не очистил поиск")`],
+  // щелчок мимо окна закрывает его, но не теряет вписанное; Enter сохраняет
+  ["do-outside", `$("#settings-btn").click(); await nap(200); const d = $("#settings-dlg"); const hit = (x, y) => ["mousedown", "mouseup", "click"].forEach((t) => d.dispatchEvent(new MouseEvent(t, { bubbles: true, clientX: x, clientY: y }))); const r = d.getBoundingClientRect(); hit(r.left + 5, r.top + 5); if (!d.open) throw Error("щелчок внутри закрыл окно"); const u = $("#set-url"); const url = u.value; u.value = "https://proba.test"; hit(2, 2); if (!d.open) throw Error("щелчок мимо потерял вписанный адрес"); u.value = url; hit(2, 2); if (d.open) throw Error("щелчок мимо не закрыл окно")`],
   ["do-unsent", `const b = $(".nav-all-btn"); if (b.offsetWidth) { b.click(); $('[data-main-pick="unsent"]').click(); } else document.querySelectorAll(".side-nav .nav-main")[1].click(); await nap(60); if ($(".card .c-sent") || !$(".card")) throw Error("фильтр «Не отправлены» не сработал")`],
   ["do-all", `$(".side-nav .nav-main").click(); await nap()`],
   ["lib-list", `scrollTo(0, 0); await view("library", "list")`],
