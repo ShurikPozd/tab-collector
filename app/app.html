@@ -69,6 +69,7 @@
         <div class="bar">
           <label class="check-all"><input id="lib-all" type="checkbox" /><span class="box"></span><span id="lib-all-label">Выбрать все</span></label>
           <span id="lib-summary" class="summary" role="status"></span>
+          <button id="sort-btn" type="button" class="ghost" title="По одной ссылке, крупно: удалить, оставить, открыть или отправить в Telegram" hidden><span data-icon="sort"></span><span class="label">Разобрать</span></button>
           <span class="bar-end">
             <button id="folder-more" type="button" class="icon-btn" aria-haspopup="menu" aria-expanded="false" title="Папка: переименовать или удалить" aria-label="Папка: переименовать или удалить" hidden><span data-icon="more" data-size="18"></span></button>
             <button id="lib-view-btn" type="button" class="ghost view-btn" aria-haspopup="menu" aria-expanded="false" title="Вид: плитками или списком, как группировать"><span data-icon="layers" data-size="16"></span><span class="label">Вид</span><span class="chev-down" data-icon="chevron" data-size="14"></span></button>
@@ -144,6 +145,32 @@
           <button id="send-go" type="button" class="primary"><span data-icon="send"></span><span class="label">Отправить</span></button>
         </footer>
       </form>
+    </dialog>
+
+    <!-- ===================== Разбор по одной ===================== -->
+    <dialog id="tri-dlg" class="dlg tri" aria-labelledby="tri-head">
+      <div class="dlg-body" tabindex="-1">
+        <header class="dlg-head">
+          <h2 id="tri-head">Разобрать <span id="tri-count" class="summary"></span></h2>
+          <button type="button" class="icon-btn" data-tri="leave" title="Закончить — Esc" aria-label="Закончить"><span data-icon="close" data-size="20"></span></button>
+        </header>
+        <div class="tri-bar"><div id="tri-fill"></div></div>
+        <div class="tri-state"><span id="tri-done" class="summary" role="status"></span><button id="tri-undo" type="button" class="link-btn" data-tri="undo" hidden><span data-icon="undo" data-size="16"></span>Вернуть<kbd class="key">Ctrl+Z</kbd></button></div>
+        <div id="tri-card" class="tri-card" aria-live="polite"></div>
+        <footer class="dlg-foot">
+          <div id="tri-acts" class="tri-acts">
+            <button type="button" class="ghost" data-tri="del" title="Удалить из списка — ←"><span data-icon="trash"></span><span class="label">Удалить</span><kbd class="key" aria-label="Стрелка влево"><span data-icon="arrow" data-size="14" style="rotate: 0deg"></span></kbd></button>
+            <button type="button" class="ghost" data-tri="tg"><span data-icon="send"></span><span class="label">В Telegram</span><kbd class="key" aria-label="Стрелка вверх"><span data-icon="arrow" data-size="14" style="rotate: 90deg"></span></kbd></button>
+            <button type="button" class="ghost" data-tri="open" title="Открыть вкладкой, разбор подождёт — Enter"><span data-icon="external"></span><span class="label">Открыть</span><kbd class="key">Enter</kbd></button>
+            <button type="button" class="primary" data-tri="keep" title="Оставить в списке — →. В разборе снова появится через месяц"><span data-icon="check"></span><span class="label">Оставить</span><kbd class="key" aria-label="Стрелка вправо"><span data-icon="arrow" data-size="14" style="rotate: 180deg"></span></kbd></button>
+          </div>
+          <div id="tri-end" class="tri-end" hidden>
+            <button id="tri-back" type="button" class="ghost" data-tri="back">Продолжить</button>
+            <button id="tri-close" type="button" class="primary" data-tri="close">Готово</button>
+            <button id="tri-send" type="button" class="primary" data-tri="send"><span data-icon="send"></span><span class="label"></span></button>
+          </div>
+        </footer>
+      </div>
     </dialog>
 
     <!-- ===================== Настройки ===================== -->

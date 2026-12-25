@@ -13,6 +13,8 @@ import { cleanOrphans, migrateKeys } from "../core/store.js";
 import { bindPeek, shotUrl, forgetShots, forgetShotKeys } from "./peek.js";
 import { runEnrich, onEnrichState, retryFailed, needsRetry } from "./enricher.js";
 import { openSend } from "./send.js";
+import { openTriage, refreshTriage } from "./triage.js";
+import { toSort } from "../core/triage.js";
 import { openSettings, applyTheme, applyScale, scaleOf } from "./settings.js";
 import { askName, confirmDlg, esc } from "./ui.js";
 
@@ -1199,6 +1201,7 @@ function renderLib() {
   $("lib-picked").innerHTML = `Выбрано <b>${sel}</b>`;
   $("lib-pick").hidden = !sel;
   $("folder-more").hidden = st.filter.type !== "folder";
+  $("sort-btn").hidden = !toSort(vis).length;
 
   const line = $("enrich-line");
   const failed = st.items.filter(needsRetry).length;
@@ -1495,6 +1498,29 @@ function bindLib() {
     const opt = (v, ic, text) => menuRadio(`data-group-pick="${v}"`, ic, text, st.groupBy === v);
     toggleMenu(e.currentTarget, "lib-view", () => layoutItems("lib") + "<hr />" + opt("site", "globe", "По сайтам") + opt("batch", "clock", "По сборам — что собрано за раз") + opt("none", "minus", "Без групп"));
   });
+  $("sort-btn").addEventListener("click", () => {
+    hideToast(); // под окном её всё равно не нажать
+    openTriage(toSort(libVisible()), {
+      items: () => st.items,
+      folders: () => st.folders,
+      reload: reloadItems,
+      open: (it) => openItems([it]),
+      shot: (it) => st.shotKeys.has(it.nkey),
+      fav: (it) => `<img class="favimg" src="${esc(it.favicon || siteFav(it.url))}" alt="" />`,
+      when: dateText,
+      isOpen: (it) => !!st.openKeys && st.openKeys.has(it.nkey),
+      closed: async (n, undo) => {
+        await reloadItems();
+        renderLib();
+        if (n)
+          toast(`Удалено при разборе: ${nLinksAcc(n)}`, async () => {
+            await undo();
+            await reloadItems();
+            renderLib();
+          });
+      },
+    });
+  });
   $("mark-btn").addEventListener("click", (e) => {
     e.stopPropagation();
     showMarkMenu(e.currentTarget, [...st.libSel]);
@@ -1738,6 +1764,7 @@ chrome.storage.onChanged.addListener((ch, area) => {
   itemsTimer = setTimeout(async () => {
     await reloadItems();
     renderLib();
+    refreshTriage();
     // ссылки, добавленные меню значка или из копии, тоже уточняем
     if (st.items.some((it) => it.enrich === "pending")) runEnrich();
   }, 150);
@@ -1755,6 +1782,7 @@ async function init() {
   hydrateIcons();
   // на Mac клавиши — их знаками
   if (/Mac/.test(navigator.platform)) for (const el of document.querySelectorAll("[title]")) el.title = el.title.replace("Alt+Shift+", "⌥⇧").replace("Shift+щелчок", "⇧ и щелчок").replace("Ctrl+Z", "⌘Z");
+  if (/Mac/.test(navigator.platform)) $("tri-undo").querySelector("kbd").textContent = "⌘Z";
   new ResizeObserver(() => document.documentElement.style.setProperty("--top-h", `${document.querySelector(".top").offsetHeight}px`)).observe(
     document.querySelector(".top")
   );

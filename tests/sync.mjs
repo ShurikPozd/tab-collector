@@ -386,5 +386,19 @@ await t("случайные правки на трёх компьютерах с
   }
 });
 
+await t("«Оставить» из разбора: обмен не стирает и на другой компьютер не шлёт", async (A, B) => {
+  await add(A, "a");
+  await sync(A);
+  await sync(B);
+  await patch(A, "a", { keptAt: 5 });
+  await patch(B, "a", { mark: "want" });
+  await sync(B);
+  await sync(A);
+  await sync(B);
+  const [a, b] = [await find(A, "a"), await find(B, "a")];
+  assert.deepEqual([a.keptAt, a.mark], [5, "want"]);
+  assert.equal(b.keptAt, undefined);
+});
+
 console.log(`${ok} OK, ${fail} FAIL (общий список)`);
 process.exit(fail ? 1 : 0);

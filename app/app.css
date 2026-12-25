@@ -2924,6 +2924,257 @@ button.chev:hover {
   outline: none;
 }
 
+/* ---------------------------------------------------------------- разбор по одной
+   Высота окна постоянная, кнопки внизу: от карточки к карточке ничего не прыгает. */
+.tri {
+  width: min(60rem, calc(100vw - 32px));
+  height: min(41rem, calc(100vh - 48px));
+}
+
+.tri .dlg-body {
+  min-height: 100%;
+}
+
+#tri-count {
+  margin-left: 6px;
+  font-size: 1.05rem;
+  font-weight: 500;
+}
+
+.tri-bar {
+  flex: none;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--bg-3);
+  overflow: hidden;
+}
+
+#tri-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.3s var(--ease);
+}
+
+.tri-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 1.9rem; /* «Вернуть» появляется — строка не растёт */
+  margin: -6px 0;
+}
+
+#tri-undo {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 1.9rem;
+  margin: 0;
+  padding: 0;
+  white-space: nowrap;
+}
+
+.key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.6rem;
+  height: 1.6rem;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  color: var(--muted);
+  font: 500 0.8rem/1 "Segoe UI", Roboto, sans-serif;
+}
+
+button.primary .key {
+  border-color: rgba(255, 255, 255, 0.4);
+  color: #fff;
+}
+
+.tri-card {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  align-items: center;
+  gap: 24px;
+}
+
+.tri-card.end {
+  display: grid;
+  grid-template-columns: 1fr;
+}
+
+.tri-card .empty {
+  padding: 20px 0;
+}
+
+.tri-card > .tri-media,
+.tri-card > .tri-info {
+  animation: peek-in 0.16s var(--ease);
+}
+
+.tri-media {
+  display: grid;
+  place-items: center;
+  height: 22rem;
+  border-radius: var(--r-m);
+  color: var(--muted);
+}
+
+/* картинка — целиком: и постер, и широкий кадр; место под неё всегда одно */
+.tri-media img {
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  border-radius: var(--r-m);
+}
+
+.tri-media:has(.favimg) {
+  background: var(--bg-3);
+}
+
+.tri-media :is(img.favimg, svg) {
+  width: 4rem;
+  height: 4rem;
+  object-fit: contain;
+}
+
+.tri-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tri-title {
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.tri-title,
+.tri-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.tri-desc {
+  -webkit-line-clamp: 7;
+  color: var(--fg-2);
+}
+
+.tri-url {
+  color: var(--muted);
+  font-size: 0.88rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tri-acts {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.tri-end {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.tri button[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* узко: картинка сверху, кнопки 2×2 — «Удалить» и «Оставить» рядом */
+@container page (max-width: 46.7em) {
+  .tri {
+    height: min(50rem, calc(100vh - 48px));
+  }
+  .tri-card {
+    grid-template-columns: 1fr;
+    align-content: start;
+    gap: 14px;
+  }
+  .tri-card.end {
+    align-content: center;
+  }
+  .tri-state {
+    min-height: 2.8rem; /* счёт в две строки — карточка не сдвигается */
+  }
+  .tri-media {
+    height: clamp(7rem, 26vh, 15rem);
+  }
+  .tri-title {
+    font-size: 1.2rem;
+  }
+  .tri-desc {
+    -webkit-line-clamp: 4;
+  }
+  .tri-acts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .tri-acts [data-tri="keep"] {
+    grid-area: 1 / 2;
+  }
+  .tri-acts button {
+    padding: 0 10px;
+  }
+  .tri .key {
+    display: none;
+  }
+  .tri-end button {
+    flex: 1 1 auto;
+  }
+}
+
+/* совсем узко (панель 320 при масштабе 150 %) — кнопки столбиком */
+@container page (max-width: 17em) {
+  .tri-acts,
+  .tri-end {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+  }
+  .tri-end[hidden],
+  .tri-acts[hidden] {
+    display: none;
+  }
+  .tri-acts [data-tri="keep"] {
+    grid-area: auto;
+    order: -1;
+  }
+  .tri-end button {
+    height: auto;
+    min-height: var(--h-btn);
+    padding: 6px 12px;
+    white-space: normal;
+  }
+  /* четыре кнопки закрыли бы карточку — прокручиваются вместе с ней */
+  .tri .dlg-foot {
+    position: static;
+  }
+}
+
+/* «Разобрать» в узкой панели — своей строкой, как «Закрыть дубли» */
+@container page (max-width: 40em) {
+  .bar #sort-btn {
+    order: 1;
+    flex: 1 1 100%;
+  }
+}
+
 /* в системе выключена анимация: ничего не едет, ожидание видно по медленному кругу */
 @media (prefers-reduced-motion: reduce) {
   *,

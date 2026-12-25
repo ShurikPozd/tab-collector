@@ -19,6 +19,8 @@ const P = {
   layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
   more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+  arrow: '<path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/>',
+  sort: '<path d="M7 4h10"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 14l2.2 2.2L15.5 12"/>',
   chevron: '<path d="M9 6l6 6-6 6"/>',
   close: '<path d="M6 6l12 12"/><path d="M18 6L6 18"/>',
   plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',

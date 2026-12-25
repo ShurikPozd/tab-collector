@@ -1,4 +1,5 @@
 // Автопроверки чистых модулей (без Chrome): node tests/run.mjs
+import { toSort } from "../core/triage.js";
 import assert from "node:assert/strict";
 import { recognize, normalizeUrl, siteOf, collectable, kindFromOgType, searchOf, siteLabel, providerForSite, siteTitle, isPrivate } from "../core/url.js";
 import { itemText, listParts, payload, batches, botError, linksWord, EACH_BATCH, BODY_MAX, bodySize, descLimit, clip } from "../core/format.js";
@@ -549,6 +550,14 @@ t("«слишком часто»: пауза общая для сайта, не 
   coolReset(a);
   assert.ok(coolDown(a, 130000));
   assert.ok(hopeless(other, 403) && hopeless(a, 404) && !hopeless(a, 403) && !hopeless(a, 500) && !hopeless(a, undefined));
+});
+
+t("разбор: сначала старые, оставленные — снова через месяц", () => {
+  const day = 864e5;
+  const now = 100 * day;
+  const it = (id, addedAt, keptAt) => ({ id, addedAt, keptAt });
+  const got = toSort([it("new", 90 * day), it("kept", 1, now - 5 * day), it("again", 2 * day, now - 31 * day), it("undone", 3 * day, null), it("old", day)], now);
+  assert.deepEqual(got.map((x) => x.id), ["old", "again", "undone", "new"]);
 });
 
 console.log(`\n${ok} OK, ${fail} FAIL`);
