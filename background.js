@@ -5,7 +5,8 @@ import { collectTabs, sleepTabs, untouchable, grab } from "./core/collect.js";
 import { isPrivate, siteOf, normalizeUrl, collectable } from "./core/url.js";
 import { putShot, shrink, pruneShots } from "./core/shots.js";
 import { migrateKeys, loadSettings, makeItem, addItems, load, patchItems } from "./core/store.js";
-import { sendLinks } from "./core/bot.js";
+import { sendLinks, sendQuote } from "./core/bot.js";
+import { QUOTE_MAX, readSelection, pickText, quoteBody, quoteDone } from "./core/quote.js";
 import { showToast, shortUrl } from "./core/page-toast.js";
 import { sendBackup, backupDue } from "./core/backup.js";
 import { syncNow, scheduleSync, isSyncAlarm } from "./core/sync.js";
@@ -83,6 +84,8 @@ function menus() {
     page("library-page", "Открыть собранные ссылки во вкладке");
     // по ссылке пункт один — тогда Chrome показывает его сразу в меню, а не в подменю
     chrome.contextMenus.create({ id: "send-link", title: "Отправить ссылку в Telegram", contexts: ["link"], targetUrlPatterns: web });
+    // выделен текст — обычного меню страницы Chrome не показывает, пункт тоже один
+    chrome.contextMenus.create({ id: "send-text", title: "Отправить текст в Telegram", contexts: ["selection"], documentUrlPatterns: web });
   });
 }
 chrome.runtime.onInstalled.addListener(menus);
@@ -241,6 +244,43 @@ async function sendToBot(tab, linkUrl, { notify = true } = {}) {
   return { ok, text, title, fatal };
 }
 
+// Выделенный текст — отдельным сообщением со ссылкой на страницу. В «Собранные» не попадает: там только ссылки.
+async function sendText(tab, info) {
+  if (!tab || tab.id == null || tab.id < 0) [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!tab) return;
+  const fail = async (text) => {
+    pageNote(tab.id, `Не отправлено: ${text}`, "err");
+    await badge("!", tab.id, 4000, "#d14343");
+  };
+  // выделение читаем сразу, пока его не сняли; страница не пускает (PDF) — берём то, что отдал Chrome
+  const read = chrome.scripting
+    .executeScript({ target: { tabId: tab.id, frameIds: [info.frameId || 0] }, func: readSelection, injectImmediately: true })
+    .then((r) => (r && r[0] && r[0].result) || "", () => "");
+  const text = pickText(await Promise.race([read, new Promise((r) => setTimeout(() => r(""), 1500))]), info.selectionText);
+  if (!text) return fail("не вижу выделенного текста — выделите его ещё раз.");
+  if (text.length > QUOTE_MAX) return fail(`слишком длинный текст — ${text.length.toLocaleString("ru-RU")} знаков, предел ${QUOTE_MAX.toLocaleString("ru-RU")}.`);
+  await badge("…", tab.id, 0);
+  pageNote(tab.id, "Отправляю текст в Telegram…", "wait");
+  const keep = setInterval(() => chrome.runtime.getPlatformInfo().catch(() => {}), 20000); // не даём фону уснуть
+  let res;
+  try {
+    const g = await grab(tab);
+    const body = quoteBody(makeItem({ ...tab, url: g.url && /^https?:/.test(g.url) ? g.url : tab.url }, g), text);
+    if (await sendBusy()) pageNote(tab.id, "Идёт другая отправка — текст уйдёт сразу после неё…", "wait");
+    res = await navigator.locks.request("tc-send", async () => {
+      await badge("…", tab.id, 0);
+      return sendQuote(body);
+    });
+  } catch (e) {
+    res = { error: "не получилось — попробуйте ещё раз." };
+  } finally {
+    clearInterval(keep);
+  }
+  if (res.error) return fail(res.error[0].toLowerCase() + res.error.slice(1));
+  pageNote(tab.id, quoteDone(res.data), "ok");
+  await badge("✓", tab.id, 4000, "#2e9d5b");
+}
+
 chrome.commands.onCommand.addListener((cmd, tab) => {
   if (cmd === "send-tab") sendToBot(tab);
 });
@@ -263,6 +303,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const id = { "site-page": "site", "sleep-page": "sleep", "panel-page": "panel", "library-page": "library" }[info.menuItemId] || info.menuItemId;
   if (id === "send-tab" || id === "send-page") return sendToBot(tab);
   if (id === "send-link") return sendToBot(tab, info.linkUrl);
+  if (id === "send-text") return sendText(tab, info);
   if (id === "keep-page") return keepToList(tab);
   if (id === "library") return openApp("library", tab);
   if (id === "panel") return chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});

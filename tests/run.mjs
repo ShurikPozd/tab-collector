@@ -1,4 +1,5 @@
 // Автопроверки чистых модулей (без Chrome): node tests/run.mjs
+import { textAnchor, quoteBody, quoteDone, pickText } from "../core/quote.js";
 import { toSort } from "../core/triage.js";
 import assert from "node:assert/strict";
 import { recognize, normalizeUrl, siteOf, collectable, kindFromOgType, searchOf, siteLabel, providerForSite, siteTitle, isPrivate } from "../core/url.js";
@@ -558,6 +559,36 @@ t("разбор: сначала старые, оставленные — сно�
   const it = (id, addedAt, keptAt) => ({ id, addedAt, keptAt });
   const got = toSort([it("new", 90 * day), it("kept", 1, now - 5 * day), it("again", 2 * day, now - 31 * day), it("undone", 3 * day, null), it("old", day)], now);
   assert.deepEqual(got.map((x) => x.id), ["old", "again", "undone", "new"]);
+});
+
+t("выделенный текст: ссылка на место, тело запроса, слова итога", () => {
+  const u = "https://site.ru/a?b=1";
+  assert.equal(textAnchor(u, "Короткая фраза"), `${u}#:~:text=${encodeURIComponent("Короткая фраза")}`);
+  // «-» и «,» в ссылке на место — служебные
+  assert.equal(textAnchor(`${u}#part`, "кое-что, да"), `${u}#part:~:text=${encodeURIComponent("кое")}%2D${encodeURIComponent("что, да")}`);
+  // длинное: начало и конец, без крайних слов (они бывают выделены не целиком)
+  assert.equal(textAnchor(u, "ва раз два три четыре пять шесть\n\nсередина\nодин два три четыре пять шес"), `${u}#:~:text=${encodeURIComponent("раз два три четыре пять")},${encodeURIComponent("один два три четыре пять")}`);
+  // одна строка: начало и конец не должны пересекаться — иначе место не найдётся
+  for (let n = 1; n < 30; n++) {
+    const w = Array.from({ length: n }, (_, i) => `w${i}`).join(" ");
+    const [a, b] = decodeURIComponent(textAnchor(u, w).split(":~:text=")[1]).split(",");
+    assert.ok(w.indexOf(a) >= 0 && (!b || w.indexOf(b) > w.indexOf(a) + a.length), `${n}: ${a} | ${b}`);
+  }
+  assert.equal(textAnchor("https://www.youtube.com/shorts/5mWHAIxn0zA", "текст"), "");
+  assert.equal(textAnchor(u, "x".repeat(500)), "");
+  assert.equal(textAnchor(u, " \n "), "");
+  const it = { url: u, title: "Заголовок", site: "site.ru" };
+  assert.deepEqual(quoteBody(it, "а\n\nб"), { text: "а\n\nб", url: u, title: "Заголовок", site: "site.ru", anchor: textAnchor(u, "а\n\nб") });
+  assert.equal(quoteBody({ ...it, title: u }, "а").title, "");
+  assert.equal(quoteBody({ ...it, url: `${u}&q=${"x".repeat(3000)}#a` }, "а").url, "https://site.ru/a");
+  assert.equal(quoteBody({ ...it, url: `${u}#${"x".repeat(3000)}` }, "а").url, u);
+  assert.equal(pickText("а\n\nб", "а б"), "а\n\nб"); // со страницы — с абзацами
+  assert.equal(pickText("другое", "а б"), "а б"); // выделение сменили — то, на чём щёлкнули
+  assert.equal(pickText("", "из PDF"), "из PDF");
+  assert.equal(quoteDone({ status: "saved", category: "Игры", parts: 1 }), "Текст в Telegram — в папке «Игры»");
+  assert.equal(quoteDone({ status: "saved", category: "Игры", parts: 3 }), "Текст в Telegram — в папке «Игры», 3 сообщения");
+  assert.equal(quoteDone({ status: "saved", category: "Игры", parts: 1, file: true }), "Текст в Telegram — в папке «Игры», файлом");
+  assert.equal(quoteDone({ status: "exists", category: "Игры" }), "Этот текст уже есть в архиве бота — в папке «Игры»");
 });
 
 console.log(`\n${ok} OK, ${fail} FAIL`);

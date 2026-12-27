@@ -106,6 +106,31 @@ export async function ping() {
   return { ok: false, text: botError(r.status, r.data) };
 }
 
+/** Отправить выделенный текст (quote.quoteBody). Возвращает { data } или { error }. Повтор безопасен: бот узнает тот же текст. */
+export async function sendQuote(body) {
+  const s = await botSettings();
+  if (!s.token) return { error: "Впишите секрет бота в настройках сборщика." };
+  let r;
+  for (let i = 0; i < 4; i++) {
+    if (i) await sleep(QUOTE_RETRY);
+    r = await post("/api/save-text", body, s, 3 * 60000);
+    // бот просыпается на Render — пробуем ещё; ответил сам (есть code) или думал долго — нет
+    if (!([0, 502, 503].includes(r.status) && !(r.data && r.data.code) && r.ms < QUICK)) break;
+  }
+  if (r.status === 200 && r.data && r.data.ok) return { data: r.data };
+  const code = r.data && r.data.code;
+  if (r.status === 404 || r.status === 405) return { error: "Обновите бота: он пока не умеет принимать текст." };
+  if (r.status === 413 || code === "too_large") return { error: "Слишком длинный текст — выделите кусок поменьше." };
+  if (r.status === 400) return { error: "Бот не принял этот текст." };
+  if (r.status === 429) {
+    const min = Math.ceil((Number(r.data && r.data.retryAfter) || 60) / 60);
+    return { error: `Бот просит подождать ${min >= 60 ? `${Math.ceil(min / 60)} ч` : `${min} мин`}: так он бережёт бесплатные лимиты ИИ. Отправьте этот текст позже.` };
+  }
+  if (r.status === 0 && r.ms >= QUICK) return { error: "Бот не ответил вовремя. Посмотрите в чате бота, пришёл ли текст; отправить ещё раз можно — второй раз он не запишется." };
+  return { error: botError(r.status, r.data) };
+}
+
+const QUOTE_RETRY = 15000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MAX_WAIT = 12 * 60; // ждём сами не дольше 12 минут
 const QUICK = 5000; // сбой быстрее 5 с — бот не успел ничего сохранить, можно повторить
